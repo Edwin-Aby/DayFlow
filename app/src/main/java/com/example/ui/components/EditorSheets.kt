@@ -164,6 +164,40 @@ fun TaskEditorSheet(
 
             Spacer(Modifier.height(14.dp))
 
+            if (existingTask == null) {
+                Text(
+                    text = "Quick Presets",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val presets = listOf(
+                        TaskPreset("Deep Focus", 60, TaskCategory.WORK, TaskPriority.HIGH),
+                        TaskPreset("Team Sync", 30, TaskCategory.WORK, TaskPriority.MEDIUM),
+                        TaskPreset("Workout", 45, TaskCategory.HEALTH, TaskPriority.MEDIUM),
+                        TaskPreset("Study Block", 45, TaskCategory.LEARNING, TaskPriority.MEDIUM)
+                    )
+                    presets.forEach { preset ->
+                        FilterChip(
+                            selected = title == preset.title,
+                            onClick = {
+                                title = preset.title
+                                durationMinutes = preset.durationMinutes
+                                category = preset.category
+                                priority = preset.priority
+                                titleError = null
+                            },
+                            label = { Text("${preset.title} · ${preset.durationMinutes}m") }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             OutlinedTextField(
                 value = title,
                 onValueChange = {
@@ -507,7 +541,39 @@ fun HabitEditorSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+
+            if (existingHabit == null) {
+                Text(
+                    text = "Suggested Habits",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        Triple("Drink 2L Water", TaskCategory.HEALTH, HabitTimeOfDay.MORNING),
+                        Triple("20m Reading", TaskCategory.LEARNING, HabitTimeOfDay.EVENING),
+                        Triple("Morning Walk", TaskCategory.HEALTH, HabitTimeOfDay.MORNING),
+                        Triple("Plan Tomorrow", TaskCategory.PERSONAL, HabitTimeOfDay.EVENING)
+                    ).forEach { (presetTitle, presetCat, presetSlot) ->
+                        FilterChip(
+                            selected = title == presetTitle,
+                            onClick = {
+                                title = presetTitle
+                                category = presetCat
+                                preferredTime = presetSlot
+                                titleError = null
+                            },
+                            label = { Text(presetTitle) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             OutlinedTextField(
                 value = title,
@@ -756,3 +822,11 @@ fun ProfileAndNotificationsSheet(
         }
     }
 }
+
+private data class TaskPreset(
+    val title: String,
+    val durationMinutes: Int,
+    val category: TaskCategory,
+    val priority: TaskPriority
+)
+

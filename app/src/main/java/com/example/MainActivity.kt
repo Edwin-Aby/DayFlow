@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material3.FloatingActionButton
@@ -65,6 +67,7 @@ import com.example.ui.components.TaskEditorSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.ScheduleScreen
+import com.example.ui.screens.SummaryScreen
 import com.example.ui.theme.DayFlowTheme
 import com.example.viewmodel.ScheduleViewModel
 import com.google.firebase.Firebase
@@ -74,7 +77,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 private enum class DayFlowTab {
     SCHEDULE,
-    HABITS
+    HABITS,
+    SUMMARY
 }
 
 class MainActivity : ComponentActivity() {
@@ -139,7 +143,9 @@ private fun DayFlowMainScreen(
     )
 
     val dayScheduleState by viewModel.dayScheduleState.collectAsStateWithLifecycle()
+    val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
     val habitsState by viewModel.habitsDashboardState.collectAsStateWithLifecycle()
+    val summaryState by viewModel.summaryState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -225,32 +231,50 @@ private fun DayFlowMainScreen(
                             label = { Text(stringResource(R.string.tab_habits)) },
                             modifier = Modifier.testTag("nav_habits")
                         )
+                        NavigationBarItem(
+                            selected = selectedTab == DayFlowTab.SUMMARY,
+                            onClick = { selectedTab = DayFlowTab.SUMMARY },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
+                                        Icons.Rounded.BarChart
+                                    } else {
+                                        Icons.Outlined.BarChart
+                                    },
+                                    contentDescription = stringResource(R.string.tab_summary)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.tab_summary)) },
+                            modifier = Modifier.testTag("nav_summary")
+                        )
                     }
                 }
             },
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        if (selectedTab == DayFlowTab.SCHEDULE) {
-                            editingTask = null
-                            showTaskEditor = true
-                        } else {
-                            editingHabit = null
-                            showHabitEditor = true
-                        }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("fab_add")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = if (selectedTab == DayFlowTab.SCHEDULE) {
-                            stringResource(R.string.add_task)
-                        } else {
-                            stringResource(R.string.add_habit)
-                        }
-                    )
+                if (selectedTab != DayFlowTab.SUMMARY) {
+                    FloatingActionButton(
+                        onClick = {
+                            if (selectedTab == DayFlowTab.SCHEDULE) {
+                                editingTask = null
+                                showTaskEditor = true
+                            } else {
+                                editingHabit = null
+                                showHabitEditor = true
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("fab_add")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = if (selectedTab == DayFlowTab.SCHEDULE) {
+                                stringResource(R.string.add_task)
+                            } else {
+                                stringResource(R.string.add_habit)
+                            }
+                        )
+                    }
                 }
             }
         ) { innerPadding ->
@@ -293,6 +317,21 @@ private fun DayFlowMainScreen(
                             },
                             label = { Text(stringResource(R.string.tab_habits)) }
                         )
+                        NavigationRailItem(
+                            selected = selectedTab == DayFlowTab.SUMMARY,
+                            onClick = { selectedTab = DayFlowTab.SUMMARY },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
+                                        Icons.Rounded.BarChart
+                                    } else {
+                                        Icons.Outlined.BarChart
+                                    },
+                                    contentDescription = stringResource(R.string.tab_summary)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.tab_summary)) }
+                        )
                     }
                 }
 
@@ -300,18 +339,26 @@ private fun DayFlowMainScreen(
                     DayFlowTab.SCHEDULE -> {
                         ScheduleScreen(
                             uiState = dayScheduleState,
+                            focusTimerState = focusTimerState,
                             hasNotificationPermission = hasNotifPermission,
                             onRequestNotificationPermission = requestNotifications,
                             onSelectDate = viewModel::selectDate,
                             onJumpToToday = viewModel::jumpToToday,
                             onSelectCategory = viewModel::selectCategoryFilter,
                             onSelectPriority = viewModel::selectPriorityFilter,
+                            onSearchQueryChange = viewModel::updateSearchQuery,
                             onClearFilters = viewModel::clearFilters,
                             onToggleTask = viewModel::toggleTaskCompletion,
                             onEditTask = { task ->
                                 editingTask = task
                                 showTaskEditor = true
                             },
+                            onStartFocus = viewModel::startFocusTimer,
+                            onToggleFocusPause = viewModel::toggleFocusPause,
+                            onAddFiveMinutesFocus = viewModel::addFiveMinutesToFocus,
+                            onCompleteFocusedTask = viewModel::completeFocusedTask,
+                            onStopFocus = viewModel::stopFocusTimer,
+                            onRescheduleToToday = viewModel::rescheduleTaskToToday,
                             onAddTask = {
                                 editingTask = null
                                 showTaskEditor = true
@@ -323,6 +370,7 @@ private fun DayFlowMainScreen(
                     DayFlowTab.HABITS -> {
                         HabitsScreen(
                             uiState = habitsState,
+                            onSelectTimeFilter = viewModel::selectHabitTimeFilter,
                             onToggleHabitDate = viewModel::toggleHabitOnDate,
                             onEditHabit = { habit ->
                                 editingHabit = habit
@@ -332,6 +380,13 @@ private fun DayFlowMainScreen(
                                 editingHabit = null
                                 showHabitEditor = true
                             },
+                            onOpenProfile = { showProfileSheet = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    DayFlowTab.SUMMARY -> {
+                        SummaryScreen(
+                            uiState = summaryState,
                             onOpenProfile = { showProfileSheet = true },
                             modifier = Modifier.weight(1f)
                         )

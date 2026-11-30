@@ -2,6 +2,7 @@
     <string name="app_name">DayFlow</string>
     <string name="tab_schedule">Schedule</string>
     <string name="tab_habits">Habits</string>
+    <string name="tab_summary">Summary</string>
     <string name="sign_in_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>
     <string name="notification_channel_name">Task Reminders</string>

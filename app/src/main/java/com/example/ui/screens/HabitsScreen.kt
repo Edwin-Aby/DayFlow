@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.DailyHabit
+import com.example.model.HabitTimeOfDay
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -67,6 +71,7 @@ import kotlin.math.max
 @Composable
 fun HabitsScreen(
     uiState: HabitsDashboardUiState,
+    onSelectTimeFilter: (HabitTimeOfDay?) -> Unit,
     onToggleHabitDate: (DailyHabit, String) -> Unit,
     onEditHabit: (DailyHabit) -> Unit,
     onAddHabit: () -> Unit,
@@ -150,31 +155,64 @@ fun HabitsScreen(
                         CircularProgressIndicator()
                     }
                 }
-            } else if (uiState.habits.isEmpty()) {
+            } else if (uiState.habits.isEmpty() && uiState.totalHabitsCount == 0) {
                 item(key = "habits_empty") {
                     HabitsEmptyState(onAddHabit = onAddHabit)
                 }
             } else {
+                item(key = "time_filter_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = uiState.selectedTimeFilter == null,
+                            onClick = { onSelectTimeFilter(null) },
+                            label = { Text("All Day") }
+                        )
+                        HabitTimeOfDay.entries.forEach { slot ->
+                            FilterChip(
+                                selected = uiState.selectedTimeFilter == slot,
+                                onClick = { onSelectTimeFilter(slot) },
+                                label = { Text(slot.displayName) }
+                            )
+                        }
+                    }
+                }
+
                 item(key = "section_label") {
                     Text(
                         text = "Today's Check-In (${uiState.completedTodayCount}/${uiState.totalHabitsCount})",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
 
-                items(
-                    items = uiState.habits,
-                    key = { it.id }
-                ) { habit ->
-                    HabitStreakCard(
-                        habit = habit,
-                        todayKey = uiState.todayKey,
-                        last7DaysKeys = uiState.last7DaysKeys,
-                        onToggleDate = { dateKey -> onToggleHabitDate(habit, dateKey) },
-                        onClick = { onEditHabit(habit) }
-                    )
+                if (uiState.habits.isEmpty()) {
+                    item(key = "filtered_habits_empty") {
+                        Text(
+                            text = "No habits scheduled for ${uiState.selectedTimeFilter?.displayName ?: "this filter"}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    }
+                } else {
+                    items(
+                        items = uiState.habits,
+                        key = { it.id }
+                    ) { habit ->
+                        HabitStreakCard(
+                            habit = habit,
+                            todayKey = uiState.todayKey,
+                            last7DaysKeys = uiState.last7DaysKeys,
+                            onToggleDate = { dateKey -> onToggleHabitDate(habit, dateKey) },
+                            onClick = { onEditHabit(habit) }
+                        )
+                    }
                 }
             }
         }
@@ -511,6 +549,13 @@ private fun HabitStreakCard(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(6.dp)
                     ) {
+                        val milestone = when {
+                            bestStreak >= 30 -> "Master 30d"
+                            bestStreak >= 14 -> "Ritual 14d"
+                            bestStreak >= 7 -> "Week 7d"
+                            bestStreak >= 3 -> "Spark 3d"
+                            else -> "Best ${bestStreak}d"
+                        }
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -523,7 +568,7 @@ private fun HabitStreakCard(
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
-                                text = "Best ${bestStreak}d",
+                                text = milestone,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

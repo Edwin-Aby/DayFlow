@@ -78,6 +78,11 @@ object DateUtils {
         return dayOfWeekShortFormat().format(cal.time).take(1)
     }
 
+    fun formatShortMonthDay(dateKey: String): String {
+        val cal = parseCalendar(dateKey) ?: return dateKey
+        return shortMonthDayFormat().format(cal.time)
+    }
+
     fun formatMinutes(minuteOfDay: Int): String {
         val clamped = minuteOfDay.coerceIn(0, 1439)
         val hour24 = clamped / 60
