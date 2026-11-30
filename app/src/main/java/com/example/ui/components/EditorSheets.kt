@@ -40,6 +40,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -65,6 +66,7 @@ import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
+import com.example.model.ThemeMode
 import com.example.notifications.DayFlowNotificationManager
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -74,6 +76,7 @@ import com.example.util.DateUtils
 fun TaskEditorSheet(
     existingTask: ScheduleTask?,
     initialDateKey: String,
+    initialStartMinute: Int? = null,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -83,7 +86,8 @@ fun TaskEditorSheet(
         durationMinutes: Int,
         category: TaskCategory,
         priority: TaskPriority,
-        reminderOption: ReminderOption
+        reminderOption: ReminderOption,
+        tags: List<String>
     ) -> Unit,
     onDelete: ((ScheduleTask) -> Unit)? = null
 ) {
@@ -96,8 +100,8 @@ fun TaskEditorSheet(
     var dateKey by remember(existingTask, initialDateKey) {
         mutableStateOf(existingTask?.dateKey ?: initialDateKey)
     }
-    var startMinute by remember(existingTask) {
-        mutableIntStateOf(existingTask?.startMinute?.toInt() ?: 540)
+    var startMinute by remember(existingTask, initialStartMinute) {
+        mutableIntStateOf(existingTask?.startMinute?.toInt() ?: initialStartMinute ?: 540)
     }
     var durationMinutes by remember(existingTask) {
         mutableIntStateOf(existingTask?.durationMinutes?.toInt() ?: 30)
@@ -111,6 +115,10 @@ fun TaskEditorSheet(
     var reminderOption by remember(existingTask) {
         mutableStateOf(existingTask?.reminderEnum() ?: ReminderOption.FIFTEEN_MIN)
     }
+    var tags by remember(existingTask) {
+        mutableStateOf(existingTask?.tags ?: emptyList())
+    }
+    var tagInput by remember { mutableStateOf("") }
 
     var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -389,6 +397,67 @@ fun TaskEditorSheet(
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Tags (searchable with #tag)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val suggestedTags = listOf("deepwork", "meeting", "urgent", "wellness", "errand", "focus")
+                val allChips = (tags + suggestedTags).distinct()
+                allChips.forEach { tag ->
+                    val isSelected = tag in tags
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            tags = if (isSelected) {
+                                tags.filterNot { it == tag }
+                            } else if (tags.size < 10) {
+                                (tags + tag).distinct()
+                            } else {
+                                tags
+                            }
+                        },
+                        label = { Text("#$tag") }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = tagInput,
+                    onValueChange = { if (it.length <= 24) tagInput = it },
+                    placeholder = { Text("Add custom tag (e.g. sprint)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("task_tag_input")
+                )
+                OutlinedButton(
+                    onClick = {
+                        val cleaned = tagInput.trim().removePrefix("#").lowercase()
+                        if (cleaned.isNotEmpty() && cleaned !in tags && tags.size < 10) {
+                            tags = tags + cleaned
+                        }
+                        tagInput = ""
+                    },
+                    enabled = tagInput.isNotBlank() && tags.size < 10,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("Add")
+                }
+            }
+
             Spacer(Modifier.height(22.dp))
 
             Button(
@@ -406,7 +475,8 @@ fun TaskEditorSheet(
                         durationMinutes,
                         category,
                         priority,
-                        reminderOption
+                        reminderOption,
+                        tags
                     )
                 },
                 shape = MaterialTheme.shapes.medium,
@@ -679,6 +749,10 @@ fun HabitEditorSheet(
 fun ProfileAndNotificationsSheet(
     userDisplayName: String?,
     userEmail: String?,
+    themeMode: ThemeMode,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    useDynamicColor: Boolean,
+    onToggleDynamicColor: (Boolean) -> Unit,
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onSendTestNotification: () -> Unit,
@@ -700,7 +774,7 @@ fun ProfileAndNotificationsSheet(
                 .navigationBarsPadding()
         ) {
             Text(
-                text = "Reminders & Account",
+                text = "Preferences & Account",
                 style = MaterialTheme.typography.headlineSmall
             )
 
@@ -713,16 +787,76 @@ fun ProfileAndNotificationsSheet(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Google Account",
+                        text = userDisplayName?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Account",
                         style = MaterialTheme.typography.titleMedium
                     )
-                    if (!userEmail.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = userEmail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = userEmail?.takeIf { it.isNotBlank() } ?: "Local account • Saved on device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Appearance",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onSelectThemeMode(mode) },
+                                label = { Text(mode.displayName) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("theme_mode_${mode.name}")
+                            )
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Material 3 Dynamic Color",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Text(
+                                    text = if (useDynamicColor) {
+                                        "Adapting colors from system wallpaper"
+                                    } else {
+                                        "Using Focus Indigo & Calm Sage palette"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = useDynamicColor,
+                                onCheckedChange = onToggleDynamicColor,
+                                modifier = Modifier.testTag("dynamic_color_switch")
+                            )
+                        }
                     }
                 }
             }

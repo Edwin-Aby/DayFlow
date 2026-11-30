@@ -109,7 +109,16 @@ test("Authenticated owner: valid Kotlin create, toggle, edit, and query for task
       priority: "MEDIUM",
       category: "PERSONAL",
       reminderMinutesBefore: 30,
+      tags: ["roadmap", "focus"],
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject oversized tags list (> 10)
+  await assertFails(
+    tasksRef.doc("task_1").update({
+      tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11"],
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 

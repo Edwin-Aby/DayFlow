@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
@@ -69,6 +71,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.RewardSummary
+import com.example.ui.components.RewardShowcaseCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -86,6 +90,9 @@ private enum class TrendChartMode {
 @Composable
 fun SummaryScreen(
     uiState: ProductivitySummaryUiState,
+    rewardSummary: RewardSummary,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -122,12 +129,24 @@ fun SummaryScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleTheme,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         val context = LocalContext.current
                         if (!uiState.isLoading) {
                             IconButton(
                                 onClick = {
                                     val report = buildString {
                                         appendLine("DayFlow Weekly Summary (Last 7 Days)")
+                                        appendLine("• Flow Points: ${rewardSummary.totalPoints} pts (Level ${rewardSummary.level} ${rewardSummary.levelTitle})")
+                                        appendLine("• Badges Unlocked: ${rewardSummary.unlockedBadgeCount}/${rewardSummary.badges.size}")
                                         appendLine("• Tasks Completed: ${uiState.totalCompletedTasks}/${uiState.totalScheduledTasks}")
                                         appendLine("• Habit Check-Ins: ${uiState.totalCompletedHabits} (${uiState.bestActiveStreak}d best streak)")
                                         appendLine("• Focus Logged: ${DateUtils.formatDuration(uiState.totalFocusMinutes)}")
@@ -194,6 +213,10 @@ fun SummaryScreen(
                     }
                 }
             } else {
+                item(key = "rewards_showcase") {
+                    RewardShowcaseCard(rewardSummary = rewardSummary)
+                }
+
                 item(key = "kpi_grid") {
                     WeeklyKpiRow(uiState = uiState)
                 }

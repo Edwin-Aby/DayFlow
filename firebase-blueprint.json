@@ -48,6 +48,10 @@
           "enum": [-1, 0, 5, 10, 15, 30, 60],
           "description": "Reminder lead time in minutes before start (-1 disables notification)."
         },
+        "tags": {
+          "type": "array",
+          "description": "Optional list of lowercase tag strings (up to 10 tags, 1 to 24 characters each)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

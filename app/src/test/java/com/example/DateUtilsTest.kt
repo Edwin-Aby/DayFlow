@@ -47,4 +47,22 @@ class DateUtilsTest {
         assertNotNull(fifteenBefore)
         assertEquals(15L * 60L * 1000L, atStart!! - fifteenBefore!!)
     }
+
+    @Test
+    fun `findNextFreeSlot returns open gap between scheduled blocks`() {
+        val occupied = listOf(
+            480 to 60,  // 8:00 - 9:00
+            540 to 45,  // 9:00 - 9:45
+            660 to 60   // 11:00 - 12:00
+        )
+        val slot = DateUtils.findNextFreeSlot(
+            occupiedIntervals = occupied,
+            searchStartMinute = 480,
+            searchEndMinute = 1320,
+            minGapMinutes = 30
+        )
+        assertNotNull(slot)
+        assertEquals(585, slot!!.first) // 9:45 AM
+        assertEquals(75, slot.second)  // 75m open until 11:00 AM
+    }
 }

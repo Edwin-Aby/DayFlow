@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,11 +36,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Pause
@@ -45,7 +55,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,9 +65,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,9 +100,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ReminderOption
+import com.example.model.RewardEngine
+import com.example.model.RewardSummary
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
+import com.example.model.ThemeMode
+import com.example.ui.components.FlowPointsPill
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -103,23 +119,30 @@ import java.util.Locale
 @Composable
 fun ScheduleScreen(
     uiState: DayScheduleUiState,
+    rewardSummary: RewardSummary,
     focusTimerState: FocusTimerState?,
+    isDarkTheme: Boolean,
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
+    onToggleTheme: () -> Unit,
     onSelectDate: (String) -> Unit,
     onJumpToToday: () -> Unit,
     onSelectCategory: (TaskCategory?) -> Unit,
     onSelectPriority: (TaskPriority?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onSearchScopeChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
     onToggleTask: (ScheduleTask) -> Unit,
     onEditTask: (ScheduleTask) -> Unit,
+    onDuplicateTask: (ScheduleTask) -> Unit,
     onStartFocus: (ScheduleTask) -> Unit,
     onToggleFocusPause: () -> Unit,
     onAddFiveMinutesFocus: () -> Unit,
     onCompleteFocusedTask: () -> Unit,
     onStopFocus: () -> Unit,
     onRescheduleToToday: (ScheduleTask) -> Unit,
+    onRescheduleToTomorrow: (ScheduleTask) -> Unit,
+    onBookFreeSlot: (Int) -> Unit,
     onAddTask: () -> Unit,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
@@ -134,7 +157,7 @@ fun ScheduleScreen(
         val cal = Calendar.getInstance()
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
-    val isViewingToday = uiState.selectedDateKey == todayKey
+    val isViewingToday = uiState.selectedDateKey == todayKey && !uiState.isGlobalSearchActive
     val firstUpcomingIndex = remember(uiState.dayTasks, isViewingToday, nowMinute) {
         if (!isViewingToday || uiState.dayTasks.isEmpty()) -1
         else uiState.dayTasks.indexOfFirst { it.startMinute.toInt() >= nowMinute }
@@ -157,6 +180,9 @@ fun ScheduleScreen(
                 ScheduleTopHeader(
                     selectedDateKey = uiState.selectedDateKey,
                     todayKey = todayKey,
+                    rewardSummary = rewardSummary,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = onToggleTheme,
                     onJumpToToday = onJumpToToday,
                     onOpenDatePicker = { showDatePicker = true },
                     onOpenProfile = onOpenProfile
@@ -202,42 +228,21 @@ fun ScheduleScreen(
                 DayMomentumCard(
                     allDayCount = uiState.allDayTaskCount,
                     completedCount = uiState.completedDayTaskCount,
-                    nextReminderTask = uiState.nextReminderTask
+                    nextReminderTask = uiState.nextReminderTask,
+                    nextFreeSlot = uiState.nextFreeSlot,
+                    onBookFreeSlot = onBookFreeSlot
                 )
             }
 
             item(key = "search_bar") {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search today's tasks or notes...") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search"
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("task_search_input")
+                GlobalSearchSection(
+                    searchQuery = uiState.searchQuery,
+                    searchScopeAllDays = uiState.searchScopeAllDays,
+                    isGlobalSearchActive = uiState.isGlobalSearchActive,
+                    matchCount = uiState.dayTasks.size,
+                    availableTags = uiState.availableTags,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onSearchScopeChange = onSearchScopeChange
                 )
             }
 
@@ -303,15 +308,31 @@ fun ScheduleScreen(
                         }
                         TaskTimelineRow(
                             task = task,
-                            isPastDate = uiState.selectedDateKey < todayKey,
+                            todayKey = todayKey,
+                            showDateBadge = uiState.isGlobalSearchActive,
+                            isPastDate = task.dateKey < todayKey,
                             isFocused = focusTimerState?.taskId == task.id,
                             isLast = index == uiState.dayTasks.lastIndex,
                             onToggleComplete = { onToggleTask(task) },
                             onStartFocus = { onStartFocus(task) },
+                            onDuplicate = { onDuplicateTask(task) },
+                            onTagClick = { tag -> onSearchQueryChange("#$tag") },
                             onRescheduleToToday = { onRescheduleToToday(task) },
+                            onRescheduleToTomorrow = { onRescheduleToTomorrow(task) },
                             onClick = { onEditTask(task) }
                         )
                     }
+                }
+            }
+
+            if (!uiState.isLoading && uiState.recentCompletedTasks.isNotEmpty() && !uiState.isGlobalSearchActive) {
+                item(key = "recent_history") {
+                    RecentTodoHistoryCard(
+                        recentTasks = uiState.recentCompletedTasks,
+                        todayKey = todayKey,
+                        onRestoreTask = { task -> onToggleTask(task) },
+                        onClickTask = { task -> onEditTask(task) }
+                    )
                 }
             }
         }
@@ -351,6 +372,9 @@ fun ScheduleScreen(
 private fun ScheduleTopHeader(
     selectedDateKey: String,
     todayKey: String,
+    rewardSummary: RewardSummary,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onJumpToToday: () -> Unit,
     onOpenDatePicker: () -> Unit,
     onOpenProfile: () -> Unit
@@ -364,61 +388,201 @@ private fun ScheduleTopHeader(
         }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "$greeting • DAYFLOW",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = DateUtils.formatHeaderDate(selectedDateKey, todayKey),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$greeting • DAYFLOW",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = DateUtils.formatHeaderDate(selectedDateKey, todayKey),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AnimatedVisibility(visible = selectedDateKey != todayKey) {
-                TextButton(
-                    onClick = onJumpToToday,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedVisibility(visible = selectedDateKey != todayKey) {
+                    TextButton(
+                        onClick = onJumpToToday,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("jump_today_button")
+                    ) {
+                        Text("Today")
+                    }
+                }
+                IconButton(
+                    onClick = onToggleTheme,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("jump_today_button")
+                        .testTag("theme_cycle_button")
                 ) {
-                    Text("Today")
+                    Icon(
+                        imageVector = if (isDarkTheme) {
+                            Icons.Rounded.LightMode
+                        } else {
+                            Icons.Rounded.DarkMode
+                        },
+                        contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onOpenDatePicker,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_date_picker_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = "Choose date",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onOpenProfile,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_profile_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = "Preferences and account",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-            IconButton(
-                onClick = onOpenDatePicker,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("open_date_picker_button")
-            ) {
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FlowPointsPill(rewardSummary = rewardSummary)
+            Text(
+                text = "${rewardSummary.levelTitle} · ${rewardSummary.unlockedBadgeCount}/${rewardSummary.badges.size} badges",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlobalSearchSection(
+    searchQuery: String,
+    searchScopeAllDays: Boolean,
+    isGlobalSearchActive: Boolean,
+    matchCount: Int,
+    availableTags: List<String>,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchScopeChange: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text("Global search by task title or #tag...") },
+            leadingIcon = {
                 Icon(
-                    imageVector = Icons.Rounded.CalendarMonth,
-                    contentDescription = "Choose date",
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            IconButton(
-                onClick = onOpenProfile,
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search"
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("task_search_input")
+        )
+
+        if (availableTags.isNotEmpty()) {
+            Row(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("open_profile_button")
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AccountCircle,
-                    contentDescription = "Reminders and account",
-                    tint = MaterialTheme.colorScheme.primary
+                    imageVector = Icons.Rounded.Tag,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
                 )
+                availableTags.forEach { tag ->
+                    val tagToken = "#$tag"
+                    val active = searchQuery.trim().equals(tagToken, ignoreCase = true) ||
+                        searchQuery.trim().equals(tag, ignoreCase = true)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            onSearchQueryChange(if (active) "" else tagToken)
+                        },
+                        label = { Text(tagToken) },
+                        modifier = Modifier.testTag("search_tag_chip_$tag")
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = searchQuery.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isGlobalSearchActive) {
+                        "$matchCount matches across all dates"
+                    } else {
+                        "$matchCount matches on selected day"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = searchScopeAllDays,
+                        onClick = { onSearchScopeChange(true) },
+                        label = { Text("All Dates") },
+                        modifier = Modifier.testTag("search_scope_all")
+                    )
+                    FilterChip(
+                        selected = !searchScopeAllDays,
+                        onClick = { onSearchScopeChange(false) },
+                        label = { Text("This Day") },
+                        modifier = Modifier.testTag("search_scope_day")
+                    )
+                }
             }
         }
     }
@@ -691,8 +855,11 @@ private fun DayStripPill(
 private fun DayMomentumCard(
     allDayCount: Int,
     completedCount: Int,
-    nextReminderTask: ScheduleTask?
+    nextReminderTask: ScheduleTask?,
+    nextFreeSlot: Pair<Int, Int>?,
+    onBookFreeSlot: (Int) -> Unit
 ) {
+    val extendedColors = LocalDayFlowColors.current
     val progress = if (allDayCount > 0) completedCount.toFloat() / allDayCount else 0f
 
     Card(
@@ -773,6 +940,66 @@ private fun DayMomentumCard(
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
+                    if (allDayCount >= 2 && completedCount == allDayCount) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = extendedColors.streakAmber,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Daily Sweep achieved (+50 bonus pts)!",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extendedColors.streakAmber
+                            )
+                        }
+                    }
+                }
+
+                if (nextFreeSlot != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Next open slot: ${DateUtils.formatMinutes(nextFreeSlot.first)} (${DateUtils.formatDuration(nextFreeSlot.second)} free)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(
+                                onClick = { onBookFreeSlot(nextFreeSlot.first) },
+                                modifier = Modifier.testTag("book_free_slot_button")
+                            ) {
+                                Text("Book")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -900,15 +1127,21 @@ private fun ScheduleFilterSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TaskTimelineRow(
     task: ScheduleTask,
+    todayKey: String,
+    showDateBadge: Boolean,
     isPastDate: Boolean,
     isFocused: Boolean,
     isLast: Boolean,
     onToggleComplete: () -> Unit,
     onStartFocus: () -> Unit,
+    onDuplicate: () -> Unit,
+    onTagClick: (String) -> Unit,
     onRescheduleToToday: () -> Unit,
+    onRescheduleToTomorrow: () -> Unit,
     onClick: () -> Unit
 ) {
     val extendedColors = LocalDayFlowColors.current
@@ -917,6 +1150,7 @@ private fun TaskTimelineRow(
     val reminder = task.reminderEnum()
     val catColor = extendedColors.colorFor(category)
     val priColor = extendedColors.colorFor(priority)
+    val pointValue = remember(task) { RewardEngine.pointsForTask(task) }
 
     Row(
         modifier = Modifier
@@ -990,12 +1224,30 @@ private fun TaskTimelineRow(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)
+                        .padding(start = 14.dp, top = 12.dp, bottom = 10.dp, end = 6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        if (showDateBadge) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (task.dateKey == todayKey) {
+                                        "Today"
+                                    } else {
+                                        DateUtils.formatShortMonthDay(task.dateKey)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
                         Surface(
                             color = catColor.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(6.dp)
@@ -1030,6 +1282,20 @@ private fun TaskTimelineRow(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
+
+                        Surface(
+                            color = extendedColors.streakAmber.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "+${pointValue}p",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily
+                                ),
+                                color = extendedColors.streakAmber,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
@@ -1055,6 +1321,31 @@ private fun TaskTimelineRow(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    if (task.tags.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            task.tags.forEach { tag ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(50.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50.dp))
+                                        .clickable { onTagClick(tag) }
+                                ) {
+                                    Text(
+                                        text = "#$tag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
@@ -1101,8 +1392,25 @@ private fun TaskTimelineRow(
                             }
                         }
 
-                        if (!task.completed) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onDuplicate,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("duplicate_task_${task.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Duplicate task",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            if (!task.completed) {
                                 if (isPastDate) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1131,7 +1439,23 @@ private fun TaskTimelineRow(
                                     }
                                 } else {
                                     Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(onClick = onRescheduleToTomorrow)
+                                            .testTag("defer_tomorrow_${task.id}")
+                                    ) {
+                                        Text(
+                                            text = "+1d",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                        )
+                                    }
+
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                                         shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
@@ -1196,6 +1520,153 @@ private fun TaskTimelineRow(
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(17.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTodoHistoryCard(
+    recentTasks: List<ScheduleTask>,
+    todayKey: String,
+    onRestoreTask: (ScheduleTask) -> Unit,
+    onClickTask: (ScheduleTask) -> Unit
+) {
+    val extendedColors = LocalDayFlowColors.current
+    var expanded by remember { mutableStateOf(true) }
+
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .animateContentSize()
+            .testTag("recent_history_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Recent To-Do History",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${recentTasks.size} completed tasks logged",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse history" else "Expand history",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    recentTasks.forEach { task ->
+                        val catColor = extendedColors.colorFor(task.categoryEnum())
+                        val pts = RewardEngine.pointsForTask(task)
+                        val dateLabel = if (task.dateKey == todayKey) {
+                            "Today"
+                        } else {
+                            DateUtils.formatShortMonthDay(task.dateKey)
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { onClickTask(task) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(catColor)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = task.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            textDecoration = TextDecoration.LineThrough
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$dateLabel • ${DateUtils.formatMinutes(task.startMinute.toInt())} • ${task.categoryEnum().displayName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    color = extendedColors.streakAmber.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "+$pts",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = extendedColors.streakAmber,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRestoreTask(task) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Undo,
+                                        contentDescription = "Restore to active to-do list",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }

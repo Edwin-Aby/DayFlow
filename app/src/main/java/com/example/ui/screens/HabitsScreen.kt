@@ -31,7 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.Button
@@ -71,6 +73,8 @@ import kotlin.math.max
 @Composable
 fun HabitsScreen(
     uiState: HabitsDashboardUiState,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onSelectTimeFilter: (HabitTimeOfDay?) -> Unit,
     onToggleHabitDate: (DailyHabit, String) -> Unit,
     onEditHabit: (DailyHabit) -> Unit,
@@ -110,15 +114,27 @@ fun HabitsScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    IconButton(
-                        onClick = onOpenProfile,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "Reminders and account",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleTheme,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenProfile,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = "Reminders and account",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

@@ -1,6 +1,5 @@
 package com.example.model
 
-import androidx.annotation.Keep
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -9,10 +8,6 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.util.DateUtils
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
 enum class TaskCategory(val displayName: String, val icon: ImageVector) {
     WORK("Work", Icons.Rounded.WorkOutline),
@@ -65,10 +60,14 @@ enum class HabitTimeOfDay(val displayName: String) {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
+enum class ThemeMode(val displayName: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 data class ScheduleTask(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val notes: String = "",
@@ -79,25 +78,24 @@ data class ScheduleTask(
     val priority: String = TaskPriority.MEDIUM.name,
     val completed: Boolean = false,
     val reminderMinutesBefore: Long = ReminderOption.FIFTEEN_MIN.minutesBefore,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val tags: List<String> = emptyList(),
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L
 ) {
     fun categoryEnum(): TaskCategory = TaskCategory.fromRaw(category)
     fun priorityEnum(): TaskPriority = TaskPriority.fromRaw(priority)
     fun reminderEnum(): ReminderOption = ReminderOption.fromMinutes(reminderMinutesBefore)
 }
 
-@Keep
-@IgnoreExtraProperties
 data class DailyHabit(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val title: String = "",
     val category: String = TaskCategory.HEALTH.name,
     val preferredTime: String = HabitTimeOfDay.MORNING.name,
     val completedDates: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L
 ) {
     fun categoryEnum(): TaskCategory = TaskCategory.fromRaw(category)
     fun preferredTimeEnum(): HabitTimeOfDay = HabitTimeOfDay.fromRaw(preferredTime)

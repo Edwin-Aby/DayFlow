@@ -7,12 +7,14 @@ import com.example.data.ScheduleRepository
 import com.example.model.DailyHabit
 import com.example.model.HabitTimeOfDay
 import com.example.model.ReminderOption
+import com.example.model.RewardCelebrationEvent
+import com.example.model.RewardEngine
+import com.example.model.RewardSummary
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
 import com.example.notifications.ReminderScheduler
 import com.example.util.DateUtils
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -42,11 +44,16 @@ data class DayScheduleUiState(
     val selectedCategory: TaskCategory? = null,
     val selectedPriority: TaskPriority? = null,
     val searchQuery: String = "",
+    val searchScopeAllDays: Boolean = true,
+    val isGlobalSearchActive: Boolean = false,
+    val availableTags: List<String> = emptyList(),
     val dayTasks: List<ScheduleTask> = emptyList(),
     val allDayTaskCount: Int = 0,
     val completedDayTaskCount: Int = 0,
     val taskCountsByDate: Map<String, Int> = emptyMap(),
     val nextReminderTask: ScheduleTask? = null,
+    val nextFreeSlot: Pair<Int, Int>? = null,
+    val recentCompletedTasks: List<ScheduleTask> = emptyList(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 )
@@ -132,6 +139,9 @@ class ScheduleViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _searchScopeAllDays = MutableStateFlow(true)
+    val searchScopeAllDays: StateFlow<Boolean> = _searchScopeAllDays.asStateFlow()
+
     private val _selectedHabitTimeFilter = MutableStateFlow<HabitTimeOfDay?>(null)
     val selectedHabitTimeFilter: StateFlow<HabitTimeOfDay?> = _selectedHabitTimeFilter.asStateFlow()
 
@@ -139,6 +149,11 @@ class ScheduleViewModel(
     val focusTimerState: StateFlow<FocusTimerState?> = _focusTimerState.asStateFlow()
 
     private var focusTickerJob: Job? = null
+    private var celebrationDismissJob: Job? = null
+    private var lastKnownRewards: RewardSummary? = null
+
+    private val _activeCelebration = MutableStateFlow<RewardCelebrationEvent?>(null)
+    val activeCelebration: StateFlow<RewardCelebrationEvent?> = _activeCelebration.asStateFlow()
 
     private val _feedbackEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val feedbackEvents: SharedFlow<String> = _feedbackEvents.asSharedFlow()
@@ -148,13 +163,9 @@ class ScheduleViewModel(
             .onEach { tasks -> reminderScheduler.syncTasks(tasks) }
             .map<List<ScheduleTask>, UiState<List<ScheduleTask>>> { UiState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing tasks", rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: "Failed to load schedule"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing tasks", error)
+                emit(UiState.Error(error.localizedMessage ?: "Failed to load schedule"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -166,13 +177,9 @@ class ScheduleViewModel(
         repository.observeHabits(currentUserId)
             .map<List<DailyHabit>, UiState<List<DailyHabit>>> { UiState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing habits", rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: "Failed to load habits"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing habits", error)
+                emit(UiState.Error(error.localizedMessage ?: "Failed to load habits"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -180,19 +187,36 @@ class ScheduleViewModel(
                 initialValue = UiState.Loading
             )
 
-    val dayScheduleState: StateFlow<DayScheduleUiState> = combine(
-        tasksState,
+    val currentTasksSnapshot: StateFlow<List<ScheduleTask>> = tasksState
+        .map { (it as? UiState.Success)?.data ?: emptyList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val currentHabitsSnapshot: StateFlow<List<DailyHabit>> = habitsState
+        .map { (it as? UiState.Success)?.data ?: emptyList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    private val filterInputsFlow = combine(
         _selectedDateKey,
         _selectedCategoryFilter,
         _selectedPriorityFilter,
-        _searchQuery
-    ) { state, dateKey, categoryFilter, priorityFilter, query ->
+        _searchQuery,
+        _searchScopeAllDays
+    ) { dateKey, cat, pri, query, allDays ->
+        FilterInputs(dateKey, cat, pri, query, allDays)
+    }
+
+    val dayScheduleState: StateFlow<DayScheduleUiState> = combine(
+        tasksState,
+        filterInputsFlow
+    ) { state, filters ->
+        val (dateKey, categoryFilter, priorityFilter, query, scopeAllDays) = filters
         when (state) {
             is UiState.Loading -> DayScheduleUiState(
                 selectedDateKey = dateKey,
                 selectedCategory = categoryFilter,
                 selectedPriority = priorityFilter,
                 searchQuery = query,
+                searchScopeAllDays = scopeAllDays,
                 isLoading = true
             )
             is UiState.Error -> DayScheduleUiState(
@@ -200,6 +224,7 @@ class ScheduleViewModel(
                 selectedCategory = categoryFilter,
                 selectedPriority = priorityFilter,
                 searchQuery = query,
+                searchScopeAllDays = scopeAllDays,
                 isLoading = false,
                 errorMessage = state.message
             )
@@ -210,6 +235,14 @@ class ScheduleViewModel(
                     .groupingBy { it.dateKey }
                     .eachCount()
 
+                val allTags = allTasks
+                    .flatMap { it.tags }
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+                    .take(16)
+
                 val tasksForDay = allTasks
                     .filter { it.dateKey == dateKey }
                     .sortedWith(
@@ -218,12 +251,21 @@ class ScheduleViewModel(
                     )
 
                 val trimmedQuery = query.trim()
-                val filteredTasks = tasksForDay.filter { task ->
+                val isGlobalSearch = trimmedQuery.isNotEmpty() && scopeAllDays
+                val basePool = if (isGlobalSearch) {
+                    allTasks.sortedWith(
+                        compareBy<ScheduleTask> { it.dateKey }
+                            .thenBy { it.startMinute }
+                            .thenBy { it.priorityEnum().sortOrder }
+                    )
+                } else {
+                    tasksForDay
+                }
+
+                val filteredTasks = basePool.filter { task ->
                     val matchesCat = categoryFilter == null || task.categoryEnum() == categoryFilter
                     val matchesPri = priorityFilter == null || task.priorityEnum() == priorityFilter
-                    val matchesQuery = trimmedQuery.isEmpty() ||
-                        task.title.contains(trimmedQuery, ignoreCase = true) ||
-                        task.notes.contains(trimmedQuery, ignoreCase = true)
+                    val matchesQuery = matchesTaskSearch(task, trimmedQuery)
                     matchesCat && matchesPri && matchesQuery
                 }
 
@@ -241,16 +283,50 @@ class ScheduleViewModel(
                     .minByOrNull { it.second }
                     ?.first
 
+                val todayKey = DateUtils.todayKey()
+                val searchStart = if (dateKey == todayKey) {
+                    val cal = java.util.Calendar.getInstance()
+                    val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+                    ((nowMin / 15) + 1) * 15
+                } else {
+                    480
+                }.coerceAtLeast(480)
+                val nextFreeSlot = if (dateKey >= todayKey && searchStart < 1320) {
+                    DateUtils.findNextFreeSlot(
+                        occupiedIntervals = tasksForDay.map {
+                            it.startMinute.toInt() to it.durationMinutes.toInt()
+                        },
+                        searchStartMinute = searchStart,
+                        searchEndMinute = 1320,
+                        minGapMinutes = 30
+                    )
+                } else {
+                    null
+                }
+
+                val recentCompleted = allTasks
+                    .filter { it.completed }
+                    .sortedWith(
+                        compareByDescending<ScheduleTask> { it.dateKey }
+                            .thenByDescending { it.startMinute }
+                    )
+                    .take(8)
+
                 DayScheduleUiState(
                     selectedDateKey = dateKey,
                     selectedCategory = categoryFilter,
                     selectedPriority = priorityFilter,
                     searchQuery = query,
+                    searchScopeAllDays = scopeAllDays,
+                    isGlobalSearchActive = isGlobalSearch,
+                    availableTags = allTags,
                     dayTasks = filteredTasks,
                     allDayTaskCount = tasksForDay.size,
                     completedDayTaskCount = tasksForDay.count { it.completed },
                     taskCountsByDate = countsByDate,
                     nextReminderTask = nextReminder,
+                    nextFreeSlot = nextFreeSlot,
+                    recentCompletedTasks = recentCompleted,
                     isLoading = false
                 )
             }
@@ -342,6 +418,86 @@ class ScheduleViewModel(
         initialValue = ProductivitySummaryUiState()
     )
 
+    val rewardSummary: StateFlow<RewardSummary> = combine(
+        tasksState,
+        habitsState
+    ) { tasksUi, habitsUi ->
+        val tasks = (tasksUi as? UiState.Success)?.data
+        val habits = (habitsUi as? UiState.Success)?.data
+        if (tasks != null && habits != null) {
+            RewardEngine.calculateRewards(tasks, habits, DateUtils.todayKey())
+        } else {
+            null
+        }
+    }
+        .onEach { next ->
+            if (next != null) {
+                val prev = lastKnownRewards
+                lastKnownRewards = next
+                if (prev != null && next.totalPoints > prev.totalPoints) {
+                    val delta = next.totalPoints - prev.totalPoints
+                    val newlyUnlockedBadge = next.badges.firstOrNull { badge ->
+                        badge.unlocked && prev.badges.none { it.id == badge.id && it.unlocked }
+                    }
+                    val event = when {
+                        next.level > prev.level -> RewardCelebrationEvent(
+                            pointsDelta = delta,
+                            headline = "Level Up! Lv.${next.level} ${next.levelTitle}",
+                            subtitle = newlyUnlockedBadge?.let {
+                                "Unlocked ${it.title} & reached ${next.totalPoints} pts!"
+                            } ?: "You hit ${next.totalPoints} Flow Points!",
+                            isMilestone = true
+                        )
+                        newlyUnlockedBadge != null -> RewardCelebrationEvent(
+                            pointsDelta = delta,
+                            headline = "Badge: ${newlyUnlockedBadge.title}!",
+                            subtitle = newlyUnlockedBadge.description,
+                            isMilestone = true
+                        )
+                        next.exceededGoalDaysCount > prev.exceededGoalDaysCount -> RewardCelebrationEvent(
+                            pointsDelta = delta,
+                            headline = "Goal Exceeded!",
+                            subtitle = "Momentum surge bonus awarded for 4+ tasks in a day!",
+                            isMilestone = true
+                        )
+                        next.dailySweepDaysCount > prev.dailySweepDaysCount -> RewardCelebrationEvent(
+                            pointsDelta = delta,
+                            headline = "Daily Sweep Bonus!",
+                            subtitle = "Every task finished today (+50 bonus pts)!",
+                            isMilestone = true
+                        )
+                        else -> RewardCelebrationEvent(
+                            pointsDelta = delta,
+                            headline = "Great Momentum!",
+                            subtitle = "${next.pointsToNextLevel} pts away from Level ${next.level + 1}",
+                            isMilestone = false
+                        )
+                    }
+                    triggerCelebration(event)
+                }
+            }
+        }
+        .map { it ?: RewardSummary() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = RewardSummary()
+        )
+
+    private fun triggerCelebration(event: RewardCelebrationEvent) {
+        celebrationDismissJob?.cancel()
+        _activeCelebration.value = event
+        celebrationDismissJob = viewModelScope.launch {
+            delay(3800L)
+            _activeCelebration.value = null
+        }
+    }
+
+    fun dismissCelebration() {
+        celebrationDismissJob?.cancel()
+        _activeCelebration.value = null
+    }
+
     fun selectDate(dateKey: String) {
         _selectedDateKey.value = dateKey
     }
@@ -366,6 +522,10 @@ class ScheduleViewModel(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun setSearchScopeAllDays(allDays: Boolean) {
+        _searchScopeAllDays.value = allDays
     }
 
     fun selectHabitTimeFilter(slot: HabitTimeOfDay?) {
@@ -454,12 +614,60 @@ class ScheduleViewModel(
                 category = task.categoryEnum(),
                 priority = task.priorityEnum(),
                 completed = false,
-                reminderOption = task.reminderEnum()
+                reminderOption = task.reminderEnum(),
+                tags = task.tags
             ).onSuccess {
                 _selectedDateKey.value = today
                 _feedbackEvents.tryEmit("Moved \"${task.title}\" to Today")
             }.onFailure { err ->
                 _feedbackEvents.tryEmit(err.localizedMessage ?: "Could not reschedule task")
+            }
+        }
+    }
+
+    fun rescheduleTaskToTomorrow(task: ScheduleTask) {
+        val targetDate = DateUtils.offsetDateKey(DateUtils.todayKey(), 1)
+        if (task.dateKey == targetDate) return
+        viewModelScope.launch {
+            repository.updateTask(
+                userId = currentUserId,
+                taskId = task.id,
+                title = task.title,
+                notes = task.notes,
+                dateKey = targetDate,
+                startMinute = task.startMinute,
+                durationMinutes = task.durationMinutes,
+                category = task.categoryEnum(),
+                priority = task.priorityEnum(),
+                completed = false,
+                reminderOption = task.reminderEnum(),
+                tags = task.tags
+            ).onSuccess {
+                _feedbackEvents.tryEmit("Deferred \"${task.title}\" to Tomorrow")
+            }.onFailure { err ->
+                _feedbackEvents.tryEmit(err.localizedMessage ?: "Could not move task")
+            }
+        }
+    }
+
+    fun duplicateTask(task: ScheduleTask) {
+        val nextStart = (task.startMinute + task.durationMinutes).coerceAtMost(1380L)
+        viewModelScope.launch {
+            repository.addTask(
+                userId = currentUserId,
+                title = "${task.title} (Copy)".take(120),
+                notes = task.notes,
+                dateKey = task.dateKey,
+                startMinute = nextStart,
+                durationMinutes = task.durationMinutes,
+                category = task.categoryEnum(),
+                priority = task.priorityEnum(),
+                reminderOption = task.reminderEnum(),
+                tags = task.tags
+            ).onSuccess {
+                _feedbackEvents.tryEmit("Duplicated \"${task.title}\"")
+            }.onFailure { err ->
+                _feedbackEvents.tryEmit(err.localizedMessage ?: "Could not duplicate task")
             }
         }
     }
@@ -478,7 +686,8 @@ class ScheduleViewModel(
         durationMinutes: Int,
         category: TaskCategory,
         priority: TaskPriority,
-        reminderOption: ReminderOption
+        reminderOption: ReminderOption,
+        tags: List<String> = emptyList()
     ) {
         viewModelScope.launch {
             val result = if (existingTask == null) {
@@ -491,7 +700,8 @@ class ScheduleViewModel(
                     durationMinutes = durationMinutes.toLong(),
                     category = category,
                     priority = priority,
-                    reminderOption = reminderOption
+                    reminderOption = reminderOption,
+                    tags = tags
                 ).map { Unit }
             } else {
                 repository.updateTask(
@@ -505,7 +715,8 @@ class ScheduleViewModel(
                     category = category,
                     priority = priority,
                     completed = existingTask.completed,
-                    reminderOption = reminderOption
+                    reminderOption = reminderOption,
+                    tags = tags
                 )
             }
             result.onSuccess {
@@ -599,9 +810,29 @@ class ScheduleViewModel(
         reminderScheduler.cancelAllTracked()
     }
 
+    private data class FilterInputs(
+        val dateKey: String,
+        val category: TaskCategory?,
+        val priority: TaskPriority?,
+        val query: String,
+        val scopeAllDays: Boolean
+    )
+
     companion object {
         private const val TAG = "ScheduleVM"
         private const val STOP_TIMEOUT_MILLIS = 5000L
+
+        fun matchesTaskSearch(task: ScheduleTask, rawQuery: String): Boolean {
+            val trimmed = rawQuery.trim()
+            if (trimmed.isEmpty()) return true
+            val tagNeedle = trimmed.removePrefix("#")
+            if (tagNeedle.isEmpty()) return task.tags.isNotEmpty()
+            return task.title.contains(trimmed, ignoreCase = true) ||
+                task.notes.contains(trimmed, ignoreCase = true) ||
+                task.tags.any { tag -> tag.contains(tagNeedle, ignoreCase = true) } ||
+                task.categoryEnum().displayName.contains(tagNeedle, ignoreCase = true) ||
+                task.priorityEnum().displayName.contains(tagNeedle, ignoreCase = true)
+        }
 
         fun buildProductivitySummary(
             tasks: List<ScheduleTask>,

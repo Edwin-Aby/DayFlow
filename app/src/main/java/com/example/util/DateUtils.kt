@@ -162,6 +162,39 @@ object DateUtils {
         return best
     }
 
+    fun findNextFreeSlot(
+        occupiedIntervals: List<Pair<Int, Int>>,
+        searchStartMinute: Int = 480,
+        searchEndMinute: Int = 1320,
+        minGapMinutes: Int = 30
+    ): Pair<Int, Int>? {
+        val startBound = searchStartMinute.coerceIn(0, 1439)
+        val endBound = searchEndMinute.coerceIn(startBound + 1, 1440)
+        val intervals = occupiedIntervals
+            .map { (start, duration) ->
+                val s = start.coerceIn(0, 1439)
+                val e = (start + duration.coerceAtLeast(5)).coerceIn(s, 1440)
+                s to e
+            }
+            .filter { it.second > startBound && it.first < endBound }
+            .sortedBy { it.first }
+
+        var cursor = startBound
+        for ((s, e) in intervals) {
+            if (s - cursor >= minGapMinutes) {
+                return cursor to (s - cursor)
+            }
+            if (e > cursor) {
+                cursor = e
+            }
+        }
+        return if (endBound - cursor >= minGapMinutes) {
+            cursor to (endBound - cursor)
+        } else {
+            null
+        }
+    }
+
     private fun parseCalendar(dateKey: String): Calendar? {
         val parsed = try {
             dateFormat().parse(dateKey)

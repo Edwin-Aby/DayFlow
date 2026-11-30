@@ -1,100 +1,44 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
+import com.example.data.local.DayFlowDatabase
+import com.example.data.local.HabitDao
+import com.example.data.local.HabitEntity
+import com.example.data.local.TaskDao
+import com.example.data.local.TaskEntity
 import com.example.model.DailyHabit
 import com.example.model.HabitTimeOfDay
 import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
 class ScheduleRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val taskDao: TaskDao,
+    private val habitDao: HabitDao
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        taskDao = DayFlowDatabase.getInstance(context.applicationContext).taskDao(),
+        habitDao = DayFlowDatabase.getInstance(context.applicationContext).habitDao()
     )
 
-    private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    fun observeTasks(userId: String): Flow<List<ScheduleTask>> {
+        if (userId.isBlank()) return flowOf(emptyList())
+        return taskDao.observeByUser(userId).map { entities ->
+            entities.map { it.toDomain() }
+        }
     }
 
-    fun observeTasks(userId: String): Flow<List<ScheduleTask>> = flow {
-        if (userId.isBlank()) {
-            emit(emptyList())
-            return@flow
+    fun observeHabits(userId: String): Flow<List<DailyHabit>> {
+        if (userId.isBlank()) return flowOf(emptyList())
+        return habitDao.observeByUser(userId).map { entities ->
+            entities.map { it.toDomain() }
         }
-        val path = "users/$userId/tasks"
-        emitAll(
-            db.collection("users").document(userId).collection("tasks")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ScheduleTask::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
-
-    fun observeHabits(userId: String): Flow<List<DailyHabit>> = flow {
-        if (userId.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-        val path = "users/$userId/habits"
-        emitAll(
-            db.collection("users").document(userId).collection("habits")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        DailyHabit::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
     }
 
     suspend fun addTask(
@@ -106,47 +50,45 @@ class ScheduleRepository(
         durationMinutes: Long,
         category: TaskCategory,
         priority: TaskPriority,
-        reminderOption: ReminderOption
+        reminderOption: ReminderOption,
+        tags: List<String> = emptyList()
     ): Result<String> {
-        var docPath = "users/$userId/tasks"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 120) {
                 "Task title must be between 1 and 120 characters."
             }
             val trimmedNotes = notes.trim().take(500)
+            val normalizedTags = normalizeTags(tags)
             require(DATE_KEY_REGEX.matches(dateKey)) { "Invalid date format." }
             require(startMinute in 0L..1439L) { "Start time out of range." }
             require(durationMinutes in 5L..1440L) { "Duration must be between 5 and 1440 minutes." }
 
-            val docRef = db.collection("users").document(uid).collection("tasks").document()
-            docPath = docRef.path
-
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "title" to trimmedTitle,
-                "dateKey" to dateKey,
-                "startMinute" to startMinute,
-                "durationMinutes" to durationMinutes,
-                "category" to category.name,
-                "priority" to priority.name,
-                "completed" to false,
-                "reminderMinutesBefore" to reminderOption.minutesBefore,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+            val now = System.currentTimeMillis()
+            val id = UUID.randomUUID().toString()
+            taskDao.upsert(
+                TaskEntity(
+                    id = id,
+                    userId = userId,
+                    title = trimmedTitle,
+                    notes = trimmedNotes,
+                    dateKey = dateKey,
+                    startMinute = startMinute,
+                    durationMinutes = durationMinutes,
+                    category = category.name,
+                    priority = priority.name,
+                    completed = false,
+                    reminderMinutesBefore = reminderOption.minutesBefore,
+                    tags = normalizedTags,
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
             )
-            if (trimmedNotes.isNotEmpty()) {
-                payload["notes"] = trimmedNotes
-            }
-
-            docRef.set(payload).await()
-            Result.success(docRef.id)
+            Result.success(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
     }
@@ -162,43 +104,46 @@ class ScheduleRepository(
         category: TaskCategory,
         priority: TaskPriority,
         completed: Boolean,
-        reminderOption: ReminderOption
+        reminderOption: ReminderOption,
+        tags: List<String> = emptyList()
     ): Result<Unit> {
-        var docPath = "users/$userId/tasks/$taskId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 120) {
                 "Task title must be between 1 and 120 characters."
             }
             val trimmedNotes = notes.trim().take(500)
+            val normalizedTags = normalizeTags(tags)
             require(DATE_KEY_REGEX.matches(dateKey)) { "Invalid date format." }
             require(startMinute in 0L..1439L) { "Start time out of range." }
             require(durationMinutes in 5L..1440L) { "Duration must be between 5 and 1440 minutes." }
 
-            val docRef = db.collection("users").document(uid).collection("tasks").document(taskId)
-            docPath = docRef.path
-
-            val updates = mapOf(
-                "title" to trimmedTitle,
-                "notes" to trimmedNotes,
-                "dateKey" to dateKey,
-                "startMinute" to startMinute,
-                "durationMinutes" to durationMinutes,
-                "category" to category.name,
-                "priority" to priority.name,
-                "completed" to completed,
-                "reminderMinutesBefore" to reminderOption.minutesBefore,
-                "updatedAt" to FieldValue.serverTimestamp()
+            val existing = taskDao.getById(taskId, userId)
+            val now = System.currentTimeMillis()
+            taskDao.upsert(
+                TaskEntity(
+                    id = taskId,
+                    userId = userId,
+                    title = trimmedTitle,
+                    notes = trimmedNotes,
+                    dateKey = dateKey,
+                    startMinute = startMinute,
+                    durationMinutes = durationMinutes,
+                    category = category.name,
+                    priority = priority.name,
+                    completed = completed,
+                    reminderMinutesBefore = reminderOption.minutesBefore,
+                    tags = normalizedTags,
+                    createdAtMillis = existing?.createdAtMillis ?: now,
+                    updatedAtMillis = now
+                )
             )
-            docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -208,42 +153,32 @@ class ScheduleRepository(
         taskId: String,
         completed: Boolean
     ): Result<Unit> {
-        var docPath = "users/$userId/tasks/$taskId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
-            val docRef = db.collection("users").document(uid).collection("tasks").document(taskId)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "completed" to completed,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            taskDao.updateCompletion(
+                taskId = taskId,
+                userId = userId,
+                completed = completed,
+                updatedAtMillis = System.currentTimeMillis()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
 
     suspend fun deleteTask(userId: String, taskId: String): Result<Unit> {
-        var docPath = "users/$userId/tasks/$taskId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
-            val docRef = db.collection("users").document(uid).collection("tasks").document(taskId)
-            docPath = docRef.path
-            docRef.delete().await()
+            taskDao.deleteById(taskId = taskId, userId = userId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -254,32 +189,31 @@ class ScheduleRepository(
         category: TaskCategory,
         preferredTime: HabitTimeOfDay
     ): Result<String> {
-        var docPath = "users/$userId/habits"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 80) {
                 "Habit title must be between 1 and 80 characters."
             }
 
-            val docRef = db.collection("users").document(uid).collection("habits").document()
-            docPath = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "title" to trimmedTitle,
-                "category" to category.name,
-                "preferredTime" to preferredTime.name,
-                "completedDates" to emptyList<String>(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+            val now = System.currentTimeMillis()
+            val id = UUID.randomUUID().toString()
+            habitDao.upsert(
+                HabitEntity(
+                    id = id,
+                    userId = userId,
+                    title = trimmedTitle,
+                    category = category.name,
+                    preferredTime = preferredTime.name,
+                    completedDates = emptyList(),
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
             )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
+            Result.success(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
     }
@@ -291,31 +225,28 @@ class ScheduleRepository(
         category: TaskCategory,
         preferredTime: HabitTimeOfDay
     ): Result<Unit> {
-        var docPath = "users/$userId/habits/$habitId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(habitId.isNotBlank()) { "Habit ID must not be blank." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 80) {
                 "Habit title must be between 1 and 80 characters."
             }
 
-            val docRef = db.collection("users").document(uid).collection("habits").document(habitId)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "title" to trimmedTitle,
-                    "category" to category.name,
-                    "preferredTime" to preferredTime.name,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val existing = habitDao.getById(habitId, userId)
+                ?: return Result.failure(IllegalStateException("Habit not found."))
+            habitDao.upsert(
+                existing.copy(
+                    title = trimmedTitle,
+                    category = category.name,
+                    preferredTime = preferredTime.name,
+                    updatedAtMillis = System.currentTimeMillis()
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -325,55 +256,62 @@ class ScheduleRepository(
         habit: DailyHabit,
         dateKey: String
     ): Result<Unit> {
-        var docPath = "users/$userId/habits/${habit.id}"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(habit.id.isNotBlank()) { "Habit ID must not be blank." }
             require(DATE_KEY_REGEX.matches(dateKey)) { "Invalid date key." }
 
-            val updatedDates = if (dateKey in habit.completedDates) {
-                habit.completedDates.filter { it != dateKey }
+            val existing = habitDao.getById(habit.id, userId)
+            val currentDates = existing?.completedDates ?: habit.completedDates
+            val updatedDates = if (dateKey in currentDates) {
+                currentDates.filter { it != dateKey }
             } else {
-                (habit.completedDates + dateKey).distinct().sorted().takeLast(365)
+                (currentDates + dateKey).distinct().sorted().takeLast(365)
             }
-
-            val docRef = db.collection("users").document(uid).collection("habits").document(habit.id)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "completedDates" to updatedDates,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val now = System.currentTimeMillis()
+            habitDao.upsert(
+                HabitEntity(
+                    id = habit.id,
+                    userId = userId,
+                    title = existing?.title ?: habit.title,
+                    category = existing?.category ?: habit.category,
+                    preferredTime = existing?.preferredTime ?: habit.preferredTime,
+                    completedDates = updatedDates,
+                    createdAtMillis = existing?.createdAtMillis ?: habit.createdAtMillis.takeIf { it > 0L } ?: now,
+                    updatedAtMillis = now
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
 
     suspend fun deleteHabit(userId: String, habitId: String): Result<Unit> {
-        var docPath = "users/$userId/habits/$habitId"
         return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+            require(userId.isNotBlank()) { "User session required." }
             require(habitId.isNotBlank()) { "Habit ID must not be blank." }
-            val docRef = db.collection("users").document(uid).collection("habits").document(habitId)
-            docPath = docRef.path
-            docRef.delete().await()
+            habitDao.deleteById(habitId = habitId, userId = userId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
 
     private companion object {
         val DATE_KEY_REGEX = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+        fun normalizeTags(tags: List<String>): List<String> =
+            tags.asSequence()
+                .map { it.trim().removePrefix("#").lowercase() }
+                .filter { it.isNotBlank() }
+                .map { it.take(24) }
+                .distinct()
+                .take(10)
+                .toList()
     }
 }
