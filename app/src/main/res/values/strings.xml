@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">DayFlow</string>
+    <string name="tab_schedule">Schedule</string>
+    <string name="tab_habits">Habits</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="notification_channel_name">Task Reminders</string>
+    <string name="notification_channel_desc">Local alerts for upcoming scheduled tasks</string>
+    <string name="permission_notifications_title">Enable Task Reminders</string>
+    <string name="permission_notifications_body">Allow notifications so DayFlow can alert you before your scheduled tasks start.</string>
+    <string name="allow_notifications">Allow</string>
+    <string name="add_task">Add Task</string>
+    <string name="edit_task">Edit Task</string>
+    <string name="add_habit">New Habit</string>
+    <string name="edit_habit">Edit Habit</string>
+    <string name="empty_schedule_title">A clear canvas for today</string>
+    <string name="empty_schedule_subtitle">Add a time-blocked task with a reminder to structure your day.</string>
+    <string name="empty_filter_title">No matching tasks</string>
+    <string name="empty_filter_subtitle">Try clearing a category or priority filter to see the rest of your day.</string>
+    <string name="empty_habits_title">Build daily momentum</string>
+    <string name="empty_habits_subtitle">Add recurring habits to track daily check-offs and grow your streak.</string>
+</resources>

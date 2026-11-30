@@ -1,0 +1,758 @@
+package com.example.ui.components
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Output
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.model.DailyHabit
+import com.example.model.HabitTimeOfDay
+import com.example.model.ReminderOption
+import com.example.model.ScheduleTask
+import com.example.model.TaskCategory
+import com.example.model.TaskPriority
+import com.example.notifications.DayFlowNotificationManager
+import com.example.ui.theme.LocalDayFlowColors
+import com.example.util.DateUtils
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TaskEditorSheet(
+    existingTask: ScheduleTask?,
+    initialDateKey: String,
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        notes: String,
+        dateKey: String,
+        startMinute: Int,
+        durationMinutes: Int,
+        category: TaskCategory,
+        priority: TaskPriority,
+        reminderOption: ReminderOption
+    ) -> Unit,
+    onDelete: ((ScheduleTask) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val extendedColors = LocalDayFlowColors.current
+
+    var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
+    var notes by remember(existingTask) { mutableStateOf(existingTask?.notes ?: "") }
+    var dateKey by remember(existingTask, initialDateKey) {
+        mutableStateOf(existingTask?.dateKey ?: initialDateKey)
+    }
+    var startMinute by remember(existingTask) {
+        mutableIntStateOf(existingTask?.startMinute?.toInt() ?: 540)
+    }
+    var durationMinutes by remember(existingTask) {
+        mutableIntStateOf(existingTask?.durationMinutes?.toInt() ?: 30)
+    }
+    var category by remember(existingTask) {
+        mutableStateOf(existingTask?.categoryEnum() ?: TaskCategory.WORK)
+    }
+    var priority by remember(existingTask) {
+        mutableStateOf(existingTask?.priorityEnum() ?: TaskPriority.MEDIUM)
+    }
+    var reminderOption by remember(existingTask) {
+        mutableStateOf(existingTask?.reminderEnum() ?: ReminderOption.FIFTEEN_MIN)
+    }
+
+    var showTimePicker by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var titleError by remember { mutableStateOf<String?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (existingTask == null) "Schedule Task" else "Edit Task",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (existingTask != null && onDelete != null) {
+                    TextButton(
+                        onClick = { onDelete(existingTask) },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.testTag("delete_task_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete task",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = {
+                    if (it.length <= 120) {
+                        title = it
+                        titleError = null
+                    }
+                },
+                label = { Text("Task title") },
+                placeholder = { Text("e.g., Design system review") },
+                isError = titleError != null,
+                supportingText = titleError?.let { { Text(it) } },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("task_title_input")
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { if (it.length <= 500) notes = it },
+                label = { Text("Notes (optional)") },
+                placeholder = { Text("Add agenda, location, or details") },
+                minLines = 2,
+                maxLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("task_notes_input")
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Date & Start Time",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("task_date_picker_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarToday,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(DateUtils.formatHeaderDate(dateKey))
+                }
+
+                OutlinedButton(
+                    onClick = { showTimePicker = true },
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("task_time_picker_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccessTime,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(DateUtils.formatMinutes(startMinute))
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Duration",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(15, 30, 45, 60, 90, 120).forEach { mins ->
+                    FilterChip(
+                        selected = durationMinutes == mins,
+                        onClick = { durationMinutes = mins },
+                        label = { Text(DateUtils.formatDuration(mins)) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Category",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TaskCategory.entries.forEach { cat ->
+                    val catColor = extendedColors.colorFor(cat)
+                    FilterChip(
+                        selected = category == cat,
+                        onClick = { category = cat },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (category == cat) catColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(cat.displayName) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = catColor.copy(alpha = 0.16f),
+                            selectedLabelColor = catColor
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Priority",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TaskPriority.entries.forEach { item ->
+                    val pColor = extendedColors.colorFor(item)
+                    FilterChip(
+                        selected = priority == item,
+                        onClick = { priority = item },
+                        label = { Text(item.displayName) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = pColor.copy(alpha = 0.16f),
+                            selectedLabelColor = pColor
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Local Notification Reminder",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ReminderOption.entries.forEach { option ->
+                    FilterChip(
+                        selected = reminderOption == option,
+                        onClick = {
+                            reminderOption = option
+                            if (option != ReminderOption.NONE &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !DayFlowNotificationManager.hasNotificationPermission(context)
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        label = { Text(option.label) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Button(
+                onClick = {
+                    val trimmed = title.trim()
+                    if (trimmed.isEmpty()) {
+                        titleError = "Please enter a task title"
+                        return@Button
+                    }
+                    onSave(
+                        trimmed,
+                        notes.trim(),
+                        dateKey,
+                        startMinute,
+                        durationMinutes,
+                        category,
+                        priority,
+                        reminderOption
+                    )
+                },
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("save_task_button")
+            ) {
+                Text(
+                    text = if (existingTask == null) "Save to Schedule" else "Update Task",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = startMinute / 60,
+            initialMinute = startMinute % 60
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Select Start Time") },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        startMinute = timePickerState.hour * 60 + timePickerState.minute
+                        showTimePicker = false
+                    }
+                ) {
+                    Text("Set Time")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDatePicker) {
+        val initialMillis = remember(dateKey) { DateUtils.dateKeyToEpochMillis(dateKey) }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            dateKey = DateUtils.epochMillisToDateKey(millis)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("Select")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun HabitEditorSheet(
+    existingHabit: DailyHabit?,
+    onDismiss: () -> Unit,
+    onSave: (title: String, category: TaskCategory, preferredTime: HabitTimeOfDay) -> Unit,
+    onDelete: ((DailyHabit) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val extendedColors = LocalDayFlowColors.current
+
+    var title by remember(existingHabit) { mutableStateOf(existingHabit?.title ?: "") }
+    var category by remember(existingHabit) {
+        mutableStateOf(existingHabit?.categoryEnum() ?: TaskCategory.HEALTH)
+    }
+    var preferredTime by remember(existingHabit) {
+        mutableStateOf(existingHabit?.preferredTimeEnum() ?: HabitTimeOfDay.MORNING)
+    }
+    var titleError by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (existingHabit == null) "New Daily Habit" else "Edit Daily Habit",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                if (existingHabit != null && onDelete != null) {
+                    TextButton(
+                        onClick = { onDelete(existingHabit) },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.testTag("delete_habit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete habit",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = {
+                    if (it.length <= 80) {
+                        title = it
+                        titleError = null
+                    }
+                },
+                label = { Text("Habit name") },
+                placeholder = { Text("e.g., 20 min reading, Drink 2L water") },
+                isError = titleError != null,
+                supportingText = titleError?.let { { Text(it) } },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("habit_title_input")
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Category",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TaskCategory.entries.forEach { cat ->
+                    val catColor = extendedColors.colorFor(cat)
+                    FilterChip(
+                        selected = category == cat,
+                        onClick = { category = cat },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (category == cat) catColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(cat.displayName) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = catColor.copy(alpha = 0.16f),
+                            selectedLabelColor = catColor
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Preferred Time of Day",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                HabitTimeOfDay.entries.forEach { slot ->
+                    FilterChip(
+                        selected = preferredTime == slot,
+                        onClick = { preferredTime = slot },
+                        label = { Text(slot.displayName) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Button(
+                onClick = {
+                    val trimmed = title.trim()
+                    if (trimmed.isEmpty()) {
+                        titleError = "Please enter a habit name"
+                        return@Button
+                    }
+                    onSave(trimmed, category, preferredTime)
+                },
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("save_habit_button")
+            ) {
+                Text(
+                    text = if (existingHabit == null) "Start Habit" else "Save Changes",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileAndNotificationsSheet(
+    userDisplayName: String?,
+    userEmail: String?,
+    hasNotificationPermission: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onSendTestNotification: () -> Unit,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+        ) {
+            Text(
+                text = "Reminders & Account",
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Google Account",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (!userEmail.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = userEmail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (hasNotificationPermission) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.NotificationsOff
+                            },
+                            contentDescription = null,
+                            tint = if (hasNotificationPermission) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (hasNotificationPermission) {
+                                    "Local Reminders Active"
+                                } else {
+                                    "Notifications Disabled"
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = if (hasNotificationPermission) {
+                                    "Upcoming scheduled tasks trigger local device alerts."
+                                } else {
+                                    "Grant permission to receive task alerts before start time."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    if (!hasNotificationPermission) {
+                        Button(
+                            onClick = onRequestNotificationPermission,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Text("Enable Notifications")
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onSendTestNotification,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("send_test_notification_button")
+                        ) {
+                            Text("Send Test Reminder")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(14.dp))
+
+            OutlinedButton(
+                onClick = onSignOut,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("sign_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Output,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Sign Out")
+            }
+        }
+    }
+}

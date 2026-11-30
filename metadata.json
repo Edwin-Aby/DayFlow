@@ -1,0 +1,6 @@
+{
+  "name": "DayFlow",
+  "description": "Daily schedule manager with task categories, priority filtering, recurring daily habits with streak tracking, and local reminder notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
