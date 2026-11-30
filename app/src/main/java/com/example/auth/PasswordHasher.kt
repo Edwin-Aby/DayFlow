@@ -41,4 +41,18 @@ object PasswordHasher {
             false
         }
     }
+
+    fun generateRecoveryKey(): String {
+        val random = SecureRandom()
+        val groups = (0 until 3).map {
+            buildString(4) {
+                repeat(4) {
+                    append(RECOVERY_ALPHABET[random.nextInt(RECOVERY_ALPHABET.length)])
+                }
+            }
+        }
+        return "DF-${groups.joinToString("-")}"
+    }
+
+    private const val RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 }

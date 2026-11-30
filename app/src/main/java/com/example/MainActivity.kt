@@ -3,6 +3,8 @@ package com.example
 import android.Manifest
 import android.content.Context
 import android.graphics.Color as AndroidColor
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,11 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.VoiceChat
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VoiceChat
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -39,8 +43,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +70,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.configureAppCheck
 import com.example.auth.LocalAuthManager
+import com.example.auth.LocalUserSession
 import com.example.data.ScheduleRepository
 import com.example.model.DailyHabit
 import com.example.model.ScheduleTask
@@ -76,15 +83,19 @@ import com.example.ui.components.RewardCelebrationOverlay
 import com.example.ui.components.TaskEditorSheet
 import com.example.ui.screens.AiCoachScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.ScheduleScreen
 import com.example.ui.screens.SummaryScreen
 import com.example.ui.theme.DayFlowTheme
+import com.example.util.DateUtils
 import com.example.viewmodel.AiCoachViewModel
 import com.example.viewmodel.ScheduleViewModel
+import com.example.viewmodel.TaskViewModel
 
 private enum class DayFlowTab {
     SCHEDULE,
+    FOCUS,
     HABITS,
     SUMMARY,
     COACH
@@ -194,8 +205,8 @@ fun AppContent(
             val session = checkNotNull(currentSession)
             key(session.userId) {
                 DayFlowMainScreen(
-                    currentUserId = session.userId,
-                    userDisplayName = session.username,
+                    session = session,
+                    authManager = authManager,
                     onSignOut = { authManager.signOut() },
                     themeMode = themeMode,
                     isDarkTheme = isDarkTheme,
@@ -211,8 +222,8 @@ fun AppContent(
 
 @Composable
 private fun DayFlowMainScreen(
-    currentUserId: String,
-    userDisplayName: String?,
+    session: LocalUserSession,
+    authManager: LocalAuthManager,
     onSignOut: () -> Unit,
     themeMode: ThemeMode,
     isDarkTheme: Boolean,
@@ -222,9 +233,26 @@ private fun DayFlowMainScreen(
     onToggleDynamicColor: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val currentUserId = session.userId
+
+    val taskViewModel: TaskViewModel = viewModel(
+        key = "tasks_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                TaskViewModel(
+                    repository = ScheduleRepository(app),
+                    reminderScheduler = TaskReminderScheduler(app),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
 
     val viewModel: ScheduleViewModel = viewModel(
-        key = currentUserId,
+        key = "schedule_$currentUserId",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -241,21 +269,52 @@ private fun DayFlowMainScreen(
 
     val coachViewModel: AiCoachViewModel = viewModel(key = "coach_$currentUserId")
 
-    val dayScheduleState by viewModel.dayScheduleState.collectAsStateWithLifecycle()
+    val dayScheduleState by taskViewModel.dayScheduleState.collectAsStateWithLifecycle()
+    val currentTasks by taskViewModel.currentTasksSnapshot.collectAsStateWithLifecycle()
     val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
+    val focusDashboardState by viewModel.focusDashboardState.collectAsStateWithLifecycle()
     val habitsState by viewModel.habitsDashboardState.collectAsStateWithLifecycle()
     val summaryState by viewModel.summaryState.collectAsStateWithLifecycle()
     val rewardSummary by viewModel.rewardSummary.collectAsStateWithLifecycle()
     val activeCelebration by viewModel.activeCelebration.collectAsStateWithLifecycle()
-    val currentTasks by viewModel.currentTasksSnapshot.collectAsStateWithLifecycle()
     val currentHabits by viewModel.currentHabitsSnapshot.collectAsStateWithLifecycle()
     val coachState by coachViewModel.uiState.collectAsStateWithLifecycle()
 
+    val todayPendingTasks = remember(currentTasks) {
+        val today = DateUtils.todayKey()
+        currentTasks
+            .filter { !it.completed && it.dateKey <= today }
+            .sortedWith(compareBy<ScheduleTask> { it.dateKey }.thenBy { it.startMinute })
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(taskViewModel) {
+        taskViewModel.feedbackEvents.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = if (event.canUndoDelete) "Undo" else null,
+                duration = if (event.canUndoDelete) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && event.canUndoDelete) {
+                taskViewModel.undoDeleteTask()
+            }
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.feedbackEvents.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.focusCompletionChimes.collect {
+            runCatching {
+                val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
+                tg.startTone(ToneGenerator.TONE_PROP_ACK, 300)
+                tg.release()
+            }
         }
     }
 
@@ -321,6 +380,22 @@ private fun DayFlowMainScreen(
                                 },
                                 label = { Text(stringResource(R.string.tab_schedule)) },
                                 modifier = Modifier.testTag("nav_schedule")
+                            )
+                            NavigationBarItem(
+                                selected = selectedTab == DayFlowTab.FOCUS,
+                                onClick = { selectedTab = DayFlowTab.FOCUS },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selectedTab == DayFlowTab.FOCUS) {
+                                            Icons.Rounded.Timer
+                                        } else {
+                                            Icons.Outlined.Timer
+                                        },
+                                        contentDescription = stringResource(R.string.tab_focus)
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tab_focus)) },
+                                modifier = Modifier.testTag("nav_focus")
                             )
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.HABITS,
@@ -427,6 +502,21 @@ private fun DayFlowMainScreen(
                                 label = { Text(stringResource(R.string.tab_schedule)) }
                             )
                             NavigationRailItem(
+                                selected = selectedTab == DayFlowTab.FOCUS,
+                                onClick = { selectedTab = DayFlowTab.FOCUS },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selectedTab == DayFlowTab.FOCUS) {
+                                            Icons.Rounded.Timer
+                                        } else {
+                                            Icons.Outlined.Timer
+                                        },
+                                        contentDescription = stringResource(R.string.tab_focus)
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.tab_focus)) }
+                            )
+                            NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.HABITS,
                                 onClick = { selectedTab = DayFlowTab.HABITS },
                                 icon = {
@@ -484,27 +574,31 @@ private fun DayFlowMainScreen(
                                 hasNotificationPermission = hasNotifPermission,
                                 onRequestNotificationPermission = requestNotifications,
                                 onToggleTheme = onToggleLightDark,
-                                onSelectDate = viewModel::selectDate,
-                                onJumpToToday = viewModel::jumpToToday,
-                                onSelectCategory = viewModel::selectCategoryFilter,
-                                onSelectPriority = viewModel::selectPriorityFilter,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onSearchScopeChange = viewModel::setSearchScopeAllDays,
-                                onClearFilters = viewModel::clearFilters,
-                                onToggleTask = viewModel::toggleTaskCompletion,
+                                onSelectDate = taskViewModel::selectDate,
+                                onJumpToToday = taskViewModel::jumpToToday,
+                                onSelectCategory = taskViewModel::selectCategoryFilter,
+                                onSelectPriority = taskViewModel::selectPriorityFilter,
+                                onSearchQueryChange = taskViewModel::updateSearchQuery,
+                                onSearchScopeChange = taskViewModel::setSearchScopeAllDays,
+                                onClearFilters = taskViewModel::clearFilters,
+                                onToggleTask = taskViewModel::toggleTaskCompletion,
                                 onEditTask = { task ->
                                     editingTask = task
                                     prefilledStartMinute = null
                                     showTaskEditor = true
                                 },
-                                onDuplicateTask = viewModel::duplicateTask,
-                                onStartFocus = viewModel::startFocusTimer,
+                                onDuplicateTask = taskViewModel::duplicateTask,
+                                onStartFocus = { task ->
+                                    viewModel.startFocusSession(task)
+                                    selectedTab = DayFlowTab.FOCUS
+                                },
                                 onToggleFocusPause = viewModel::toggleFocusPause,
                                 onAddFiveMinutesFocus = viewModel::addFiveMinutesToFocus,
                                 onCompleteFocusedTask = viewModel::completeFocusedTask,
                                 onStopFocus = viewModel::stopFocusTimer,
-                                onRescheduleToToday = viewModel::rescheduleTaskToToday,
-                                onRescheduleToTomorrow = viewModel::rescheduleTaskToTomorrow,
+                                onRescheduleToToday = taskViewModel::rescheduleTaskToToday,
+                                onRescheduleToTomorrow = taskViewModel::rescheduleTaskToTomorrow,
+                                onRescheduleAllOverdue = taskViewModel::rescheduleAllOverdueToToday,
                                 onBookFreeSlot = { startMinute ->
                                     editingTask = null
                                     prefilledStartMinute = startMinute
@@ -515,6 +609,27 @@ private fun DayFlowMainScreen(
                                     prefilledStartMinute = null
                                     showTaskEditor = true
                                 },
+                                onOpenProfile = { showProfileSheet = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        DayFlowTab.FOCUS -> {
+                            FocusScreen(
+                                focusTimerState = focusTimerState,
+                                dashboardState = focusDashboardState,
+                                todayPendingTasks = todayPendingTasks,
+                                isDarkTheme = isDarkTheme,
+                                onToggleTheme = onToggleLightDark,
+                                onSelectPreset = viewModel::selectFocusPreset,
+                                onIntentionChange = viewModel::updateFocusIntention,
+                                onSelectLinkedTask = viewModel::selectFocusLinkedTask,
+                                onToggleSoundChime = viewModel::toggleFocusSoundChime,
+                                onGoalMinutesChange = viewModel::updateDailyFocusGoalMinutes,
+                                onStartSession = viewModel::startFocusSession,
+                                onTogglePause = viewModel::toggleFocusPause,
+                                onAddFiveMinutes = viewModel::addFiveMinutesToFocus,
+                                onCompleteSession = viewModel::completeFocusSession,
+                                onStopSession = viewModel::stopFocusTimer,
                                 onOpenProfile = { showProfileSheet = true },
                                 modifier = Modifier.weight(1f)
                             )
@@ -590,7 +705,7 @@ private fun DayFlowMainScreen(
                 prefilledStartMinute = null
             },
             onSave = { title, notes, dateKey, startMin, durationMin, category, priority, reminder, tags ->
-                viewModel.saveTask(
+                taskViewModel.saveTask(
                     existingTask = editingTask,
                     title = title,
                     notes = notes,
@@ -607,7 +722,7 @@ private fun DayFlowMainScreen(
                 prefilledStartMinute = null
             },
             onDelete = { task ->
-                viewModel.deleteTask(task)
+                taskViewModel.deleteTask(task)
                 showTaskEditor = false
                 editingTask = null
                 prefilledStartMinute = null
@@ -642,8 +757,8 @@ private fun DayFlowMainScreen(
 
     if (showProfileSheet) {
         ProfileAndNotificationsSheet(
-            userDisplayName = userDisplayName,
-            userEmail = null,
+            session = session,
+            authManager = authManager,
             themeMode = themeMode,
             onSelectThemeMode = onSelectThemeMode,
             useDynamicColor = useDynamicColor,
@@ -656,7 +771,8 @@ private fun DayFlowMainScreen(
             },
             onSignOut = {
                 showProfileSheet = false
-                viewModel.clearLocalReminders()
+                taskViewModel.clearLocalReminders()
+                viewModel.stopFocusTimer()
                 onSignOut()
             },
             onDismiss = { showProfileSheet = false }

@@ -1,130 +1,95 @@
-# DayFlow — Focus-First Daily Planner, Habit Streaks & AI Productivity Coach
+# DayFlow — Focus-First Daily Planner, Focus Sanctuary, Habit Streaks & AI Coach
 
-> **Shape your day with clarity.** DayFlow is a Material Design 3 Android productivity app built with **Kotlin** and **Jetpack Compose** that blends chronological time-blocking, global `#tag` search, local alarm reminders, recurring habit streak tracking, gamified Flow Points & celebrations, weekly analytics, and a multi-turn Gemini AI Coach inside a calm, focus-enhancing visual system.
+> **Shape your day with clarity.** DayFlow is a Material Design 3 Android productivity app built with **Kotlin** and **Jetpack Compose** that blends chronological time-blocking (`TaskViewModel`), a dedicated **Focus Sanctuary** (`FocusScreen`) with Pomodoro presets and box breathing, global `#tag` search, local alarm reminders, recurring habit streaks, gamified Flow Points & celebrations, weekly analytics, and a multi-turn Gemini AI Coach.
 
 ---
 
 ## Quick Start & Sample Login
 
 1. **Launch DayFlow** on an Android device or emulator (`minSdk 24`, `targetSdk 36`).
-2. **Sign in immediately** using the pre-seeded local demo account—or tap **Use sample login** on the login card:
+2. **Sign in immediately** using any of the pre-seeded demo credentials—or tap **Use sample login** on the login card:
    - **Username:** `demo`
    - **Password:** `Focus2026!`
-3. Or switch to **Create account** to register your own isolated local profile.
+   - **Quick PIN:** `2026`
+   - **Recovery Key:** `DF-DEMO-2026-FLOW`
+3. Switch to **Create account** to register your own isolated local profile (you will automatically receive a personal one-time Recovery Key `DF-XXXX-XXXX-XXXX` and can optionally set a Quick PIN or enable Device Lock unlock in **Preferences & Security**).
 
 ---
 
 ## Feature Highlights
 
-### 1. Time-Blocked Daily Schedule & Global Search
+### 1. Time-Blocked Daily Schedule & `TaskViewModel`
+- **Dedicated `TaskViewModel`**: Manages reactive `StateFlow` task lists, completions, inline edits, duplicates, deferred moves, **Undo Delete** snackbar restoration, and one-tap **Move Overdue Tasks to Today** catch-up.
 - **Interactive 7-Day Strip & Calendar Picker**: Swipe across days, jump back to **Today** in one tap, or open the Material 3 `DatePickerDialog` for any past/future date.
-- **Chronological Timeline with Live `NOW` Divider**: Displays start times in `JetBrains Mono`, durations, category accent bars, priority chips, `#tag` pills, and an animated `NOW` indicator during today's timeline.
-- **Global Search Bar & Multi-Filter Engine**:
-  - Search across **All Dates** or **This Day** by task title, notes, category, priority, or `#tag`.
-  - Tap any suggested `#tag` chip or task tag pill to filter instantaneously.
-  - Combine search with **Category** (`Work`, `Personal`, `Health`, `Learning`, `Errands`) and **Priority** (`High`, `Medium`, `Low`) filters.
-- **Smart Free-Slot Finder**: Automatically detects your next open 30+ minute focus gap on the selected day with a one-tap **Book** shortcut that pre-fills the task editor.
-- **Quick Task Actions & Focus Timer**: Launch an in-app countdown **Focus Timer** (Pause/Resume, `+5m` extend, Complete), duplicate a task (`(Copy)`), defer to Tomorrow (`+1d`), or move overdue items to Today.
-- **Collapsible Recent To-Do History**: Review recently completed tasks across recent days beneath your active timeline, see Flow Points earned, and restore items in one tap.
+- **Global Search Bar & Multi-Filter Engine**: Search across **All Dates** or **This Day** by task title, notes, category, priority, or `#tag`, combined with **Category** and **Priority** filters.
+- **Smart Free-Slot Finder & Recent To-Do History**: Automatically detects your next open 30+ minute gap with a one-tap **Book** shortcut, and keeps a collapsible **Recent To-Do History** card below the timeline.
 
-### 2. Local Task Reminder Notifications
-- **On-Device Alarm Scheduling**: Uses `AlarmManager` (`setExactAndAllowWhileIdle` with `setAndAllowWhileIdle` fallback) and `TaskReminderReceiver` to deliver timely local alerts before tasks begin.
+### 2. Dedicated Focus Mode Tab (`FocusScreen`)
+- **Interactive Countdown Dial**: Animated Canvas ring around a crisp `JetBrains Mono` countdown timer.
+- **Presets & Custom Durations**: Choose **Sprint (15m)**, **Pomodoro (25m)**, **Deep Work (50m)**, **Reset Break (5m)**, or slide to any custom duration (5–90m).
+- **Task Queue Binding & Session Intention**: Link any pending task from Today's Focus Queue, set a focus intention, toggle optional completion chime audio, and track today's sessions toward an adjustable daily focus goal (`60m`, `90m`, `120m`).
+- **4-4-4 Box Breathing Reset**: Built-in animated breathing coach (`Inhale 4s` → `Hold 4s` → `Exhale 4s`) to reset focus between blocks.
+
+### 3. Security, Authentication & Workspace Authorization
+- **4 Sign-In Methods**:
+  - **Password** (salted `PBKDF2WithHmacSHA256`, 120,000 iterations, constant-time `MessageDigest.isEqual`)
+  - **Quick PIN** (4–8 numeric digits, separately salted and PBKDF2-hashed)
+  - **Recovery Key** (`DF-XXXX-XXXX-XXXX` personal key with optional inline password reset)
+  - **Device Lock Unlock** (Android `KeyguardManager` biometric/pattern/screen-PIN verification, opt-in per account)
+- **Brute-Force Lockout Protection**: Automatic 30-second cooldown after 5 consecutive failed sign-in attempts.
+- **Authorized Workspace Isolation**: `ScheduleRepository` verifies that every read and mutation matches the active authenticated `LocalUserSession.userId`.
+
+### 4. Local Task Reminder Notifications
+- **On-Device Alarm Scheduling**: Uses `AlarmManager` (`setExactAndAllowWhileIdle` with `setAndAllowWhileIdle` fallback) and `TaskReminderReceiver`.
 - **Configurable Lead Times**: `No reminder`, `At start time`, `5m`, `10m`, `15m`, `30m`, or `1h` before start.
-- **Android 13+ Runtime Permission Flow**: Smooth in-app permission prompt (`POST_NOTIFICATIONS`) plus a **Send Test Reminder** trigger in Preferences.
-- **Automatic Alarm Sync**: Alarms reschedule automatically when tasks are added, edited, completed, deferred, or deleted, and clear cleanly on sign-out.
+- **Android 13+ Runtime Permission Flow**: Smooth `POST_NOTIFICATIONS` prompt plus a **Send Test Reminder** action in Preferences.
 
-### 3. Recurring Daily Habits & Streak Engine
-- **One-Tap Daily Check-Ins & 7-Day Dot Matrix**: Mark habits complete for today or toggle check-ins across any of the last 7 days.
-- **Time-of-Day Grouping & Presets**: Filter by `Morning`, `Afternoon`, `Evening`, or `Anytime`, or bootstrap routines with starter presets.
-- **Streak Calculation & Milestones**: Tracks active current streaks (keeping active streaks intact before today's check-in), historical best streaks, and progress milestones (`Spark 3d+`, `Week 7d+`, `Ritual 14d+`, `Master 30d+`).
+### 5. Recurring Daily Habits & Flow Rewards
+- **7-Day Habit Matrix & Streaks**: Filter by `Morning`, `Afternoon`, `Evening`, or `Anytime`, toggle check-ins across the last 7 days, and track current & best streaks.
+- **Flow Points & Overachievement Bonuses**: Priority-weighted task points + `+50 pts` **Daily Sweep** bonus + `+15 pts/task` **Momentum Surge** bonus when exceeding 3 tasks in a day, 6 progression levels, 8 unlockable badges, and animated confetti overlays.
 
-### 4. Flow Points, Overachievement Bonuses & Celebrations
-- **Priority & Focus-Weighted Scoring**: Completing tasks earns priority base points (`High` 55, `Medium` 35, `Low` 20) plus `+5 pts` per 15 minutes of focus time (up to `+40 pts`). Each habit check-in awards `+15 pts`.
-- **Exceeding-Goal Bonuses**:
-  - **Daily Sweep (`+50 pts`)**: Finish every scheduled task in a day (2+ tasks).
-  - **Momentum Surge (`+15 pts` / task)**: Earn extra surge points for every task completed beyond 3 in a single day.
-- **6 Progression Levels**: `Lv.1 Seedling` (0) → `Lv.2 Flow Seeker` (150) → `Lv.3 Momentum Builder` (400) → `Lv.4 Rhythm Master` (850) → `Lv.5 Zen Architect` (1500) → `Lv.6 DayFlow Legend` (2500).
-- **8 Unlockable Badges & Confetti Overlay**: Animated Canvas confetti bursts and milestone banners fire when leveling up, sweeping a day, exceeding daily goals, or unlocking badges:
-
-| Badge | Tier | Bonus | Unlock Criteria |
-| :--- | :--- | :--- | :--- |
-| **First Step** | Bronze | `+25` | Complete your first scheduled task |
-| **Spark Streak** | Bronze | `+40` | Reach a 3-day habit streak |
-| **Ritual Sweep** | Silver | `+60` | Check off every daily habit today |
-| **Daily Sweep** | Silver | `+75` | Finish every scheduled task in a day (2+ tasks) |
-| **Priority Crusher** | Silver | `+90` | Complete 3 high-priority tasks |
-| **Overachiever** | Gold | `+100` | Exceed 3 completed tasks in a single day |
-| **Deep Focus** | Emerald | `+110` | Complete 120+ minutes of scheduled work |
-| **Week Warrior** | Gold | `+120` | Reach a 7-day habit streak |
-
-### 5. Weekly Productivity Summary
-- **Native Compose Canvas Trend Charts**: Toggle between **Trend Area/Line** and **Stacked Bars** views over the past 7 days with tap-to-inspect daily tooltips for completed tasks and habits.
-- **KPI & Breakdown Cards**: Track completed tasks, habit check-ins, weekly completion rate, peak productive day, focus minutes logged, category breakdown bars, and priority completion rates.
-- **Native Share Export**: Export a formatted 7-day progress and Flow Points summary via Android's share sheet.
-
-### 6. Multi-Turn Gemini AI Coach
-- **Context-Aware Streaming Chat**: Built with **Firebase AI Logic** (`Firebase.ai`) and secured by **Firebase App Check**, using live snapshots of your scheduled tasks and habit streaks.
-- **4 Specialized Coach Personas**:
-  - **Schedule Coach** (`gemini-4-hydrogen`) — balanced daily planning & time-blocking
-  - **Quick Sprint** (`gemini-3.1-flash-lite`) — fast, crisp micro-plans
-  - **Deep Strategist** (`gemini-4-carbon`) — prioritization tradeoffs & deep-work sequencing
-  - **Workflow Architect** (`gemini-4-neon`) — structured habit & energy routines
+### 6. Weekly Productivity Summary & Multi-Turn Gemini AI Coach
+- **Native Compose Canvas Trend Charts**: Toggle between **Trend Area/Line** and **Stacked Bars** views over the past 7 days with tap-to-inspect daily tooltips and a shareable report export.
+- **Context-Aware Streaming Gemini Coach**: Powered by **Firebase AI Logic** (`Firebase.ai`) and authenticated for all users via **Firebase App Check** (`RecaptchaAppCheckProviderFactory` in release builds — no manual API key required):
+  - **Schedule Coach**, **Deep Strategist**, & **Workflow Architect** (`gemini-3.8-flash`)
+  - **Quick Sprint** (`gemini-3.5-flash-lite`)
 
 ### 7. Focus-Oriented Theme & Material 3 Dynamic Color
-- **Everywhere Light / Dark Switcher**: Toggle between Light and Dark mode from the login screen, any tab header, or **Preferences & Account** (`System`, `Light`, `Dark`).
-- **Focus Indigo & Botanical Sage Palette**:
-  - **Light Mode**: Deep Focus Indigo (`#274B84`) + Restorative Botanical Sage (`#246A5B`) + Warm Amber (`#9A601B`) on low-glare cool paper surfaces (`#F7F9FC`) to support sustained concentration.
-  - **Dark Mode**: Soft Focus Periwinkle (`#A6C8FF`) + Calm Night Sage (`#87D6C0`) on deep midnight slate (`#0E131B`) to minimize night eye strain.
-- **Material 3 Dynamic Color Standard**: Built across `MaterialTheme.colorScheme` tokens with an optional **Material 3 Dynamic Color** switch in Preferences (`dynamicLightColorScheme` / `dynamicDarkColorScheme` on Android 12+).
+- **Everywhere Light / Dark Switcher**: Toggle Light/Dark mode from the login screen, every tab header, or **Preferences & Security** (`System`, `Light`, `Dark`), plus an optional **Material 3 Dynamic Color** switch on Android 12+.
 
 ---
 
-## Architecture & Tech Stack
-
-DayFlow follows **MVVM** with unidirectional data flow (`StateFlow` + `collectAsStateWithLifecycle`) and strict local account isolation:
-
-| Layer | Technology / Implementation |
-| :--- | :--- |
-| **UI & Navigation** | Jetpack Compose, Material Design 3, `enableEdgeToEdge()`, adaptive `NavigationBar` (phones) / `NavigationRail` (tablets/foldables), `BackHandler` |
-| **Typography** | Locally bundled Google Fonts (`Outfit`, `Plus Jakarta Sans`, `JetBrains Mono`) |
-| **Authentication** | Local Username & Password (`LocalAuthManager`) with salted `PBKDF2WithHmacSHA256` (120,000 iterations, constant-time `MessageDigest.isEqual`) & persistent session state |
-| **Local Storage** | Room SQLite (`DayFlowDatabase`) with KSP, `UserAccountEntity`, `TaskEntity`, `HabitEntity`, and JSON `TypeConverter`s |
-| **Notifications** | `AlarmManager`, `BroadcastReceiver`, `NotificationCompat`, `NotificationChannel` |
-| **Generative AI** | Firebase AI Logic (`Firebase.ai` streaming multi-turn chat) + Firebase App Check (`DebugAppCheckProviderFactory` / `RecaptchaAppCheckProviderFactory`) |
-| **Testing** | JUnit 4 unit tests (`DateUtilsTest`, `ProductivitySummaryTest`, `RewardAndSearchTest`, `PasswordHasherTest`) |
-
----
-
-## Project Structure
+## Architecture & Project Structure
 
 ```text
 app/src/main/java/com/example/
-├── MainActivity.kt                      # App Check init, dynamic edge-to-edge theming & 4-tab scaffold
+├── MainActivity.kt                      # App Check init, dynamic theming, 5-tab scaffold & Undo Snackbar
 ├── ai/
 │   └── AppCheckInit.kt                  # Debug/Release Firebase App Check configuration
 ├── auth/
-│   ├── LocalAuthManager.kt              # Username/password auth, demo account seeding & session state
-│   └── PasswordHasher.kt                # PBKDF2WithHmacSHA256 salted hashing & constant-time verify
+│   ├── LocalAuthManager.kt              # Password, Quick PIN, Recovery Key, Device Lock & lockout protection
+│   └── PasswordHasher.kt                # PBKDF2WithHmacSHA256 hashing & CSPRNG recovery key generator
 ├── data/
 │   ├── local/
-│   │   └── DayFlowDatabase.kt           # Room entities, DAOs, TypeConverters & singleton DB
-│   └── ScheduleRepository.kt            # Reactive Flow streams & Result-wrapped Room mutations
+│   │   └── DayFlowDatabase.kt           # Room v2 schema + MIGRATION_1_2 + UserAccount/Task/Habit DAOs
+│   └── ScheduleRepository.kt            # Session-authorized Flow streams, undo restore & overdue bulk move
 ├── model/
 │   ├── RewardEngine.kt                  # Flow Points, 6 XP levels, surge bonuses & 8 badges
 │   └── ScheduleModels.kt                # ScheduleTask, DailyHabit, ThemeMode & category/priority enums
 ├── notifications/
-│   ├── DayFlowNotificationManager.kt    # NotificationChannel & high-priority NotificationCompat builder
+│   ├── DayFlowNotificationManager.kt    # NotificationChannel & NotificationCompat builder
 │   ├── TaskReminderReceiver.kt          # Alarm BroadcastReceiver
-│   └── TaskReminderScheduler.kt         # AlarmManager scheduling, sync & cancellation
+│   └── TaskReminderScheduler.kt         # AlarmManager exact/fallback scheduling
 ├── ui/
 │   ├── components/
-│   │   ├── EditorSheets.kt              # TaskEditorSheet (w/ tags), HabitEditorSheet & Preferences
+│   │   ├── EditorSheets.kt              # TaskEditorSheet, HabitEditorSheet & Preferences & Security sheet
 │   │   └── RewardCelebration.kt         # Animated confetti overlay, FlowPointsPill & badge showcase
 │   ├── screens/
-│   │   ├── AiCoachScreen.kt             # Multi-turn Gemini Coach chat with role/model selector
-│   │   ├── AuthScreen.kt                # Username/password Sign In & Create Account + theme toggle
-│   │   ├── ScheduleScreen.kt            # Global search, timeline, free-slot finder & to-do history
+│   │   ├── AiCoachScreen.kt             # Streaming Gemini Coach chat with role/model selector
+│   │   ├── AuthScreen.kt                # 4-method Sign In, Create Account & one-time Recovery Key dialog
+│   │   ├── FocusScreen.kt               # Focus Sanctuary: Pomodoro dial, task queue & 4-4-4 box breathing
 │   │   ├── HabitsScreen.kt              # Daily habits, streak milestones & 7-day dot matrix
+│   │   ├── ScheduleScreen.kt            # Global search, overdue catch-up banner, timeline & history
 │   │   └── SummaryScreen.kt             # Rewards showcase, 7-day Canvas charts & shareable report
 │   └── theme/
 │       ├── Color.kt                     # Focus Indigo & Calm Sage Light/Dark semantic tokens
@@ -133,19 +98,21 @@ app/src/main/java/com/example/
 ├── util/
 │   └── DateUtils.kt                     # Date math, free-slot finder, alarm triggers & streak engine
 └── viewmodel/
-    ├── AiCoachViewModel.kt              # Streaming Gemini chat, persona prompts & schedule context
-    └── ScheduleViewModel.kt             # Combined UI states, global search, focus timer & rewards
+    ├── AiCoachViewModel.kt              # Streaming Gemini chat (`gemini-3.8-flash` / `gemini-3.5-flash-lite`)
+    ├── ScheduleViewModel.kt             # Focus Mode timer/goals, Habits, Weekly Summary & Rewards
+    └── TaskViewModel.kt                 # Task list StateFlow, CRUD, Undo Delete & Overdue bulk reschedule
 ```
 
 ---
 
-## Building & Running Tests
+## Building & Testing
 
-- **Compile Kotlin & Debug Build**:
+- **Compile Debug & Release Kotlin**:
   ```bash
-  gradle :app:compileDebugKotlin
+  gradle :app:compileDebugKotlin :app:compileReleaseKotlin
   ```
 - **Run Pure-JVM Unit Test Suite**:
   ```bash
-  gradle :app:testDebugUnitTest --tests "com.example.DateUtilsTest" --tests "com.example.ProductivitySummaryTest" --tests "com.example.RewardAndSearchTest" --tests "com.example.PasswordHasherTest"
+  gradle :app:testDebugUnitTest --tests "com.example.DateUtilsTest" --tests "com.example.ProductivitySummaryTest" --tests "com.example.RewardAndSearchTest" --tests "com.example.PasswordHasherTest" --tests "com.example.TaskViewModelTest"
   ```
+- **Release APK Export**: Use the AI Studio settings menu to generate and download the release APK/AAB. AI features authenticate automatically via Firebase App Check without requiring users to supply or embed a `GEMINI_API_KEY`.

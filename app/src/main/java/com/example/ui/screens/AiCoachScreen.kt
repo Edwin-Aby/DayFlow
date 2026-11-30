@@ -353,6 +353,7 @@ private fun CoachWelcomeCard(
 ) {
     val starterPrompts = listOf(
         "Optimize today's schedule",
+        "Build a 25m focus plan",
         "Find a deep work block",
         "Protect my habit streaks",
         "Break down my high-priority tasks"

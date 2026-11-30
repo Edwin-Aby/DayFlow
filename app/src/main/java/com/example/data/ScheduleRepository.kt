@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.auth.LocalAuthManager
 import com.example.data.local.DayFlowDatabase
 import com.example.data.local.HabitDao
 import com.example.data.local.HabitEntity
@@ -20,15 +21,30 @@ import java.util.UUID
 
 class ScheduleRepository(
     private val taskDao: TaskDao,
-    private val habitDao: HabitDao
+    private val habitDao: HabitDao,
+    private val authorizedUserIdProvider: (() -> String?)? = null
 ) {
     constructor(context: Context) : this(
         taskDao = DayFlowDatabase.getInstance(context.applicationContext).taskDao(),
-        habitDao = DayFlowDatabase.getInstance(context.applicationContext).habitDao()
+        habitDao = DayFlowDatabase.getInstance(context.applicationContext).habitDao(),
+        authorizedUserIdProvider = {
+            LocalAuthManager.getInstance(context.applicationContext).currentSession.value?.userId
+        }
     )
+
+    private fun authorizeUser(userId: String) {
+        require(userId.isNotBlank()) { "User session required." }
+        val activeUserId = authorizedUserIdProvider?.invoke()
+        if (authorizedUserIdProvider != null && activeUserId != userId) {
+            throw SecurityException("Unauthorized access: active session does not match workspace.")
+        }
+    }
 
     fun observeTasks(userId: String): Flow<List<ScheduleTask>> {
         if (userId.isBlank()) return flowOf(emptyList())
+        if (authorizedUserIdProvider != null && authorizedUserIdProvider.invoke() != userId) {
+            return flowOf(emptyList())
+        }
         return taskDao.observeByUser(userId).map { entities ->
             entities.map { it.toDomain() }
         }
@@ -36,6 +52,9 @@ class ScheduleRepository(
 
     fun observeHabits(userId: String): Flow<List<DailyHabit>> {
         if (userId.isBlank()) return flowOf(emptyList())
+        if (authorizedUserIdProvider != null && authorizedUserIdProvider.invoke() != userId) {
+            return flowOf(emptyList())
+        }
         return habitDao.observeByUser(userId).map { entities ->
             entities.map { it.toDomain() }
         }
@@ -54,7 +73,7 @@ class ScheduleRepository(
         tags: List<String> = emptyList()
     ): Result<String> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 120) {
                 "Task title must be between 1 and 120 characters."
@@ -108,7 +127,7 @@ class ScheduleRepository(
         tags: List<String> = emptyList()
     ): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 120) {
@@ -148,13 +167,78 @@ class ScheduleRepository(
         }
     }
 
+    suspend fun restoreTask(userId: String, task: ScheduleTask): Result<Unit> {
+        return try {
+            authorizeUser(userId)
+            require(task.userId.isBlank() || task.userId == userId) {
+                "Task belongs to another user."
+            }
+            val taskId = task.id.ifBlank { UUID.randomUUID().toString() }
+            val now = System.currentTimeMillis()
+            taskDao.upsert(
+                TaskEntity(
+                    id = taskId,
+                    userId = userId,
+                    title = task.title.trim().take(120),
+                    notes = task.notes.trim().take(500),
+                    dateKey = task.dateKey,
+                    startMinute = task.startMinute.coerceIn(0L, 1439L),
+                    durationMinutes = task.durationMinutes.coerceIn(5L, 1440L),
+                    category = task.categoryEnum().name,
+                    priority = task.priorityEnum().name,
+                    completed = task.completed,
+                    reminderMinutesBefore = task.reminderEnum().minutesBefore,
+                    tags = normalizeTags(task.tags),
+                    createdAtMillis = task.createdAtMillis.takeIf { it > 0L } ?: now,
+                    updatedAtMillis = now
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rescheduleTasksToDate(
+        userId: String,
+        taskIds: List<String>,
+        targetDateKey: String
+    ): Result<Int> {
+        return try {
+            authorizeUser(userId)
+            require(DATE_KEY_REGEX.matches(targetDateKey)) { "Invalid date format." }
+            var movedCount = 0
+            val now = System.currentTimeMillis()
+            taskIds.distinct().forEach { id ->
+                val existing = taskDao.getById(id, userId)
+                if (existing != null && existing.dateKey != targetDateKey) {
+                    taskDao.upsert(
+                        existing.copy(
+                            dateKey = targetDateKey,
+                            completed = false,
+                            updatedAtMillis = now
+                        )
+                    )
+                    movedCount++
+                }
+            }
+            Result.success(movedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun toggleTaskCompletion(
         userId: String,
         taskId: String,
         completed: Boolean
     ): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
             taskDao.updateCompletion(
                 taskId = taskId,
@@ -172,7 +256,7 @@ class ScheduleRepository(
 
     suspend fun deleteTask(userId: String, taskId: String): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
             taskDao.deleteById(taskId = taskId, userId = userId)
             Result.success(Unit)
@@ -190,7 +274,7 @@ class ScheduleRepository(
         preferredTime: HabitTimeOfDay
     ): Result<String> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 80) {
                 "Habit title must be between 1 and 80 characters."
@@ -226,7 +310,7 @@ class ScheduleRepository(
         preferredTime: HabitTimeOfDay
     ): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(habitId.isNotBlank()) { "Habit ID must not be blank." }
             val trimmedTitle = title.trim()
             require(trimmedTitle.isNotEmpty() && trimmedTitle.length <= 80) {
@@ -257,7 +341,7 @@ class ScheduleRepository(
         dateKey: String
     ): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(habit.id.isNotBlank()) { "Habit ID must not be blank." }
             require(DATE_KEY_REGEX.matches(dateKey)) { "Invalid date key." }
 
@@ -291,7 +375,7 @@ class ScheduleRepository(
 
     suspend fun deleteHabit(userId: String, habitId: String): Result<Unit> {
         return try {
-            require(userId.isNotBlank()) { "User session required." }
+            authorizeUser(userId)
             require(habitId.isNotBlank()) { "Habit ID must not be blank." }
             habitDao.deleteById(habitId = habitId, userId = userId)
             Result.success(Unit)

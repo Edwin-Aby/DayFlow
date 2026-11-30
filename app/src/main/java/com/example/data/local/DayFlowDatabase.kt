@@ -13,6 +13,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.DailyHabit
 import com.example.model.ScheduleTask
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +30,15 @@ data class UserAccountEntity(
     val usernameLower: String,
     val passwordHash: String,
     val passwordSalt: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val role: String = "STANDARD",
+    val pinHash: String? = null,
+    val pinSalt: String? = null,
+    val recoveryCodeHash: String? = null,
+    val recoveryCodeSalt: String? = null,
+    val deviceUnlockEnabled: Boolean = false,
+    val failedLoginAttempts: Int = 0,
+    val lockoutUntilMillis: Long = 0L
 )
 
 @Entity(
@@ -131,8 +141,26 @@ interface UserAccountDao {
     @Query("SELECT * FROM users WHERE id = :userId LIMIT 1")
     suspend fun findById(userId: String): UserAccountEntity?
 
+    @Query("SELECT * FROM users WHERE deviceUnlockEnabled = 1 ORDER BY createdAtMillis ASC LIMIT 1")
+    suspend fun findFirstDeviceUnlockUser(): UserAccountEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(user: UserAccountEntity)
+
+    @Query("UPDATE users SET failedLoginAttempts = :attempts, lockoutUntilMillis = :lockoutUntilMillis WHERE id = :userId")
+    suspend fun updateAuthLockout(userId: String, attempts: Int, lockoutUntilMillis: Long)
+
+    @Query("UPDATE users SET pinHash = :pinHash, pinSalt = :pinSalt WHERE id = :userId")
+    suspend fun updatePin(userId: String, pinHash: String?, pinSalt: String?)
+
+    @Query("UPDATE users SET passwordHash = :passwordHash, passwordSalt = :passwordSalt, failedLoginAttempts = 0, lockoutUntilMillis = 0 WHERE id = :userId")
+    suspend fun updatePassword(userId: String, passwordHash: String, passwordSalt: String)
+
+    @Query("UPDATE users SET deviceUnlockEnabled = :enabled WHERE id = :userId")
+    suspend fun updateDeviceUnlock(userId: String, enabled: Boolean)
+
+    @Query("UPDATE users SET recoveryCodeHash = :hash, recoveryCodeSalt = :salt WHERE id = :userId")
+    suspend fun updateRecoveryCode(userId: String, hash: String, salt: String)
 }
 
 @Dao
@@ -170,7 +198,7 @@ interface HabitDao {
 
 @Database(
     entities = [UserAccountEntity::class, TaskEntity::class, HabitEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(DayFlowTypeConverters::class)
@@ -180,6 +208,19 @@ abstract class DayFlowDatabase : RoomDatabase() {
     abstract fun habitDao(): HabitDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'STANDARD'")
+                db.execSQL("ALTER TABLE users ADD COLUMN pinHash TEXT")
+                db.execSQL("ALTER TABLE users ADD COLUMN pinSalt TEXT")
+                db.execSQL("ALTER TABLE users ADD COLUMN recoveryCodeHash TEXT")
+                db.execSQL("ALTER TABLE users ADD COLUMN recoveryCodeSalt TEXT")
+                db.execSQL("ALTER TABLE users ADD COLUMN deviceUnlockEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE users ADD COLUMN failedLoginAttempts INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE users ADD COLUMN lockoutUntilMillis INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DayFlowDatabase? = null
 
@@ -189,7 +230,10 @@ abstract class DayFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     DayFlowDatabase::class.java,
                     "dayflow.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

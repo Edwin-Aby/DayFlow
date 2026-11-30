@@ -50,6 +50,7 @@ data class DayScheduleUiState(
     val dayTasks: List<ScheduleTask> = emptyList(),
     val allDayTaskCount: Int = 0,
     val completedDayTaskCount: Int = 0,
+    val overduePendingCount: Int = 0,
     val taskCountsByDate: Map<String, Int> = emptyMap(),
     val nextReminderTask: ScheduleTask? = null,
     val nextFreeSlot: Pair<Int, Int>? = null,
@@ -59,12 +60,27 @@ data class DayScheduleUiState(
 )
 
 data class FocusTimerState(
-    val taskId: String,
+    val taskId: String?,
     val taskTitle: String,
     val category: TaskCategory,
+    val modeLabel: String = "Deep Focus",
+    val intention: String = "",
     val remainingSeconds: Int,
     val totalSeconds: Int,
-    val isRunning: Boolean
+    val isRunning: Boolean,
+    val isBreak: Boolean = false
+)
+
+data class FocusModeDashboardState(
+    val selectedDurationMinutes: Int = 25,
+    val selectedModeLabel: String = "Pomodoro",
+    val isBreakMode: Boolean = false,
+    val sessionIntention: String = "",
+    val linkedTaskId: String? = null,
+    val soundChimeEnabled: Boolean = true,
+    val dailyGoalMinutes: Int = 90,
+    val completedSessionsToday: Int = 0,
+    val focusedMinutesToday: Int = 0
 )
 
 data class HabitsDashboardUiState(
@@ -148,6 +164,9 @@ class ScheduleViewModel(
     private val _focusTimerState = MutableStateFlow<FocusTimerState?>(null)
     val focusTimerState: StateFlow<FocusTimerState?> = _focusTimerState.asStateFlow()
 
+    private val _focusDashboardState = MutableStateFlow(FocusModeDashboardState())
+    val focusDashboardState: StateFlow<FocusModeDashboardState> = _focusDashboardState.asStateFlow()
+
     private var focusTickerJob: Job? = null
     private var celebrationDismissJob: Job? = null
     private var lastKnownRewards: RewardSummary? = null
@@ -157,6 +176,9 @@ class ScheduleViewModel(
 
     private val _feedbackEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val feedbackEvents: SharedFlow<String> = _feedbackEvents.asSharedFlow()
+
+    private val _focusCompletionChimes = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val focusCompletionChimes: SharedFlow<Unit> = _focusCompletionChimes.asSharedFlow()
 
     private val tasksState: StateFlow<UiState<List<ScheduleTask>>> =
         repository.observeTasks(currentUserId)
@@ -532,17 +554,65 @@ class ScheduleViewModel(
         _selectedHabitTimeFilter.value = if (_selectedHabitTimeFilter.value == slot) null else slot
     }
 
-    fun startFocusTimer(task: ScheduleTask) {
-        val totalSecs = (task.durationMinutes.toInt().coerceIn(5, 180)) * 60
+    fun selectFocusPreset(minutes: Int, label: String, isBreak: Boolean = false) {
+        _focusDashboardState.value = _focusDashboardState.value.copy(
+            selectedDurationMinutes = minutes.coerceIn(5, 120),
+            selectedModeLabel = label,
+            isBreakMode = isBreak
+        )
+    }
+
+    fun updateFocusIntention(intention: String) {
+        _focusDashboardState.value = _focusDashboardState.value.copy(
+            sessionIntention = intention.take(100)
+        )
+    }
+
+    fun selectFocusLinkedTask(task: ScheduleTask?) {
+        _focusDashboardState.value = _focusDashboardState.value.copy(
+            linkedTaskId = task?.id,
+            selectedDurationMinutes = task?.durationMinutes?.toInt()?.coerceIn(5, 120)
+                ?: _focusDashboardState.value.selectedDurationMinutes
+        )
+    }
+
+    fun toggleFocusSoundChime() {
+        val current = _focusDashboardState.value
+        _focusDashboardState.value = current.copy(soundChimeEnabled = !current.soundChimeEnabled)
+    }
+
+    fun updateDailyFocusGoalMinutes(minutes: Int) {
+        _focusDashboardState.value = _focusDashboardState.value.copy(
+            dailyGoalMinutes = minutes.coerceIn(30, 240)
+        )
+    }
+
+    fun startFocusSession(task: ScheduleTask? = null) {
+        val dash = _focusDashboardState.value
+        val resolvedTask = task ?: dash.linkedTaskId?.let { id ->
+            currentTasksSnapshot.value.firstOrNull { it.id == id }
+        }
+        val durationMins = when {
+            task != null -> task.durationMinutes.toInt().coerceIn(5, 180)
+            else -> dash.selectedDurationMinutes.coerceIn(5, 120)
+        }
+        val totalSecs = durationMins * 60
         _focusTimerState.value = FocusTimerState(
-            taskId = task.id,
-            taskTitle = task.title,
-            category = task.categoryEnum(),
+            taskId = resolvedTask?.id,
+            taskTitle = resolvedTask?.title ?: dash.selectedModeLabel,
+            category = resolvedTask?.categoryEnum() ?: TaskCategory.WORK,
+            modeLabel = if (resolvedTask != null) "Task Focus" else dash.selectedModeLabel,
+            intention = dash.sessionIntention.trim(),
             remainingSeconds = totalSecs,
             totalSeconds = totalSecs,
-            isRunning = true
+            isRunning = true,
+            isBreak = resolvedTask == null && dash.isBreakMode
         )
         launchFocusTicker()
+    }
+
+    fun startFocusTimer(task: ScheduleTask) {
+        startFocusSession(task)
     }
 
     fun toggleFocusPause() {
@@ -569,16 +639,36 @@ class ScheduleViewModel(
         _focusTimerState.value = null
     }
 
-    fun completeFocusedTask() {
+    fun completeFocusSession(markTaskDone: Boolean = true) {
         val current = _focusTimerState.value ?: return
+        val elapsedMinutes = ((current.totalSeconds - current.remainingSeconds) / 60)
+            .coerceAtLeast(if (current.remainingSeconds == 0) current.totalSeconds / 60 else 1)
         stopFocusTimer()
-        viewModelScope.launch {
-            repository.toggleTaskCompletion(currentUserId, current.taskId, true)
-                .onSuccess { _feedbackEvents.tryEmit("Completed \"${current.taskTitle}\"") }
-                .onFailure { err ->
-                    _feedbackEvents.tryEmit(err.localizedMessage ?: "Failed to complete task")
-                }
+
+        if (!current.isBreak) {
+            val dash = _focusDashboardState.value
+            _focusDashboardState.value = dash.copy(
+                completedSessionsToday = dash.completedSessionsToday + 1,
+                focusedMinutesToday = dash.focusedMinutesToday + elapsedMinutes
+            )
         }
+
+        val taskId = current.taskId
+        if (markTaskDone && taskId != null) {
+            viewModelScope.launch {
+                repository.toggleTaskCompletion(currentUserId, taskId, true)
+                    .onSuccess { _feedbackEvents.tryEmit("Completed \"${current.taskTitle}\" (+${elapsedMinutes}m focus)") }
+                    .onFailure { err ->
+                        _feedbackEvents.tryEmit(err.localizedMessage ?: "Failed to complete task")
+                    }
+            }
+        } else {
+            _feedbackEvents.tryEmit("Focus session logged (+${elapsedMinutes}m)")
+        }
+    }
+
+    fun completeFocusedTask() {
+        completeFocusSession(markTaskDone = true)
     }
 
     private fun launchFocusTicker() {
@@ -590,6 +680,17 @@ class ScheduleViewModel(
                 if (!current.isRunning) break
                 if (current.remainingSeconds <= 1) {
                     _focusTimerState.value = current.copy(remainingSeconds = 0, isRunning = false)
+                    val completedMins = (current.totalSeconds / 60).coerceAtLeast(1)
+                    if (!current.isBreak) {
+                        val dash = _focusDashboardState.value
+                        _focusDashboardState.value = dash.copy(
+                            completedSessionsToday = dash.completedSessionsToday + 1,
+                            focusedMinutesToday = dash.focusedMinutesToday + completedMins
+                        )
+                    }
+                    if (_focusDashboardState.value.soundChimeEnabled) {
+                        _focusCompletionChimes.tryEmit(Unit)
+                    }
                     _feedbackEvents.tryEmit("Focus block complete for \"${current.taskTitle}\"!")
                     break
                 } else {

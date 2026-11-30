@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.KeyguardManager
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,14 +19,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Output
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,13 +60,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.auth.LocalAuthManager
+import com.example.auth.LocalUserSession
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.launch
 import com.example.model.DailyHabit
 import com.example.model.HabitTimeOfDay
 import com.example.model.ReminderOption
@@ -747,8 +763,8 @@ fun HabitEditorSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileAndNotificationsSheet(
-    userDisplayName: String?,
-    userEmail: String?,
+    session: LocalUserSession,
+    authManager: LocalAuthManager,
     themeMode: ThemeMode,
     onSelectThemeMode: (ThemeMode) -> Unit,
     useDynamicColor: Boolean,
@@ -759,7 +775,19 @@ fun ProfileAndNotificationsSheet(
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val isDeviceSecure = remember(context) {
+        (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
+    }
+
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var regeneratedKey by remember { mutableStateOf<String?>(null) }
+    var securityStatusMessage by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -769,12 +797,13 @@ fun ProfileAndNotificationsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .navigationBarsPadding()
         ) {
             Text(
-                text = "Preferences & Account",
+                text = "Preferences & Security",
                 style = MaterialTheme.typography.headlineSmall
             )
 
@@ -787,15 +816,153 @@ fun ProfileAndNotificationsSheet(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = userDisplayName?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Account",
+                        text = "@${session.username}",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = userEmail?.takeIf { it.isNotBlank() } ?: "Local account • Saved on device",
+                        text = "Role: ${session.role} • Authorized Local Workspace",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Sign-In & Authorization",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Device Lock Unlock",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = if (!isDeviceSecure) {
+                                    "Requires screen lock in Android Settings"
+                                } else if (session.deviceUnlockEnabled) {
+                                    "Enabled for quick biometric/PIN sign-in"
+                                } else {
+                                    "Allow unlocking with device biometric or PIN"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = session.deviceUnlockEnabled,
+                            enabled = isDeviceSecure,
+                            onCheckedChange = { enabled ->
+                                scope.launch {
+                                    authManager.setDeviceUnlockEnabled(enabled)
+                                        .onSuccess {
+                                            securityStatusMessage = if (enabled) {
+                                                "Device Lock sign-in enabled."
+                                            } else {
+                                                "Device Lock sign-in disabled."
+                                            }
+                                        }
+                                        .onFailure { err ->
+                                            securityStatusMessage = err.localizedMessage
+                                        }
+                                }
+                            },
+                            modifier = Modifier.testTag("device_unlock_switch")
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showPinDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("manage_pin_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Pin,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (session.hasQuickPin) "Change PIN" else "Set PIN")
+                        }
+                        OutlinedButton(
+                            onClick = { showPasswordDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("change_password_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Password")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                authManager.regenerateRecoveryKey()
+                                    .onSuccess { key -> regeneratedKey = key }
+                                    .onFailure { err -> securityStatusMessage = err.localizedMessage }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("regenerate_recovery_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Generate New Recovery Key")
+                    }
+
+                    if (securityStatusMessage != null) {
+                        Text(
+                            text = securityStatusMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -954,6 +1121,176 @@ fun ProfileAndNotificationsSheet(
                 Text("Sign Out")
             }
         }
+    }
+
+    if (showPinDialog) {
+        var pinInput by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text(if (session.hasQuickPin) "Update Quick PIN" else "Set Quick PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { next ->
+                            if (next.length <= 8 && next.all { it.isDigit() }) {
+                                pinInput = next
+                                pinError = null
+                            }
+                        },
+                        label = { Text("4–8 digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        isError = pinError != null,
+                        supportingText = pinError?.let { { Text(it) } }
+                    )
+                    if (session.hasQuickPin) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    authManager.clearQuickPin()
+                                        .onSuccess {
+                                            securityStatusMessage = "Quick PIN removed."
+                                            showPinDialog = false
+                                        }
+                                        .onFailure { err -> pinError = err.localizedMessage }
+                                }
+                            }
+                        ) {
+                            Text("Remove Quick PIN", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            authManager.updateQuickPin(pinInput)
+                                .onSuccess {
+                                    securityStatusMessage = "Quick PIN saved."
+                                    showPinDialog = false
+                                }
+                                .onFailure { err -> pinError = err.localizedMessage }
+                        }
+                    }
+                ) {
+                    Text("Save PIN")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showPasswordDialog) {
+        var currentPw by remember { mutableStateOf("") }
+        var newPw by remember { mutableStateOf("") }
+        var confirmPw by remember { mutableStateOf("") }
+        var pwError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showPasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; pwError = null },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it; pwError = null },
+                        label = { Text("New password (6+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it; pwError = null },
+                        label = { Text("Confirm new password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = pwError != null,
+                        supportingText = pwError?.let { { Text(it) } }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            authManager.changePassword(currentPw, newPw, confirmPw)
+                                .onSuccess {
+                                    securityStatusMessage = "Password updated."
+                                    showPasswordDialog = false
+                                }
+                                .onFailure { err -> pwError = err.localizedMessage }
+                        }
+                    }
+                ) {
+                    Text("Update")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasswordDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (regeneratedKey != null) {
+        val keyValue = regeneratedKey.orEmpty()
+        AlertDialog(
+            onDismissRequest = { regeneratedKey = null },
+            title = { Text("New Recovery Key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Your previous recovery key is now invalidated. Store this key somewhere safe:",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = keyValue,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { regeneratedKey = null }) {
+                    Text("Done")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(keyValue))
+                        securityStatusMessage = "Recovery key copied."
+                    }
+                ) {
+                    Text("Copy")
+                }
+            }
+        )
     }
 }
 

@@ -31,29 +31,29 @@ enum class CoachRole(
 ) {
     SCHEDULE_COACH(
         displayName = "Schedule Coach",
-        modelName = "gemini-4-hydrogen",
-        modelBadge = "4-Hydrogen",
+        modelName = "gemini-3.8-flash",
+        modelBadge = "3.8-Flash",
         description = "Balanced daily planning & time-blocking advice",
         systemInstructionText = "You are DayFlow's Schedule Coach. Help the user organize their daily tasks, prioritize high-impact work, add realistic buffer time, and prevent burnout. Keep suggestions concise, warm, and actionable."
     ),
     QUICK_SPRINT(
         displayName = "Quick Sprint",
-        modelName = "gemini-3.1-flash-lite",
-        modelBadge = "3.1-Flash-Lite",
+        modelName = "gemini-3.5-flash-lite",
+        modelBadge = "3.5-Flash-Lite",
         description = "Fast, punchy micro-plans & rapid answers",
         systemInstructionText = "You are DayFlow's Quick Sprint assistant. Give ultra-fast, crisp 2-4 bullet action steps so the user can start moving immediately."
     ),
     DEEP_STRATEGIST(
         displayName = "Deep Strategist",
-        modelName = "gemini-4-carbon",
-        modelBadge = "4-Carbon",
+        modelName = "gemini-3.8-flash",
+        modelBadge = "3.8-Flash",
         description = "Deep reasoning for complex goals & tradeoffs",
         systemInstructionText = "You are DayFlow's Deep Strategist. Analyze complex goals, resolve competing deadlines, sequence deep-work blocks, and explain prioritization tradeoffs clearly."
     ),
     WORKFLOW_ARCHITECT(
         displayName = "Workflow Architect",
-        modelName = "gemini-4-neon",
-        modelBadge = "4-Neon",
+        modelName = "gemini-3.8-flash",
+        modelBadge = "3.8-Flash",
         description = "Multi-step interactive routines & habit systems",
         systemInstructionText = "You are DayFlow's Workflow Architect. Design structured multi-step routines combining scheduled tasks, daily habits, and recovery breaks tailored to the user's energy."
     )

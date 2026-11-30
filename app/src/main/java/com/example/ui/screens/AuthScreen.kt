@@ -1,8 +1,14 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +34,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,8 +60,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,10 +78,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,8 +93,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.LocalAuthManager
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import kotlinx.coroutines.launch
+
+private enum class SignInMethod(val label: String) {
+    PASSWORD("Password"),
+    PIN("Quick PIN"),
+    RECOVERY("Recovery Key"),
+    DEVICE_LOCK("Device Lock")
+}
 
 @Composable
 fun AuthScreen(
@@ -88,40 +111,109 @@ fun AuthScreen(
     onToggleTheme: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
     var isCreateMode by rememberSaveable { mutableStateOf(false) }
+    var signInMethod by rememberSaveable { mutableStateOf(SignInMethod.PASSWORD) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var quickPin by rememberSaveable { mutableStateOf("") }
+    var recoveryKeyInput by rememberSaveable { mutableStateOf("") }
+    var newResetPassword by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var issuedRecoveryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var hasDeviceUnlockAccount by remember { mutableStateOf(false) }
+
+    LaunchedEffect(authManager) {
+        hasDeviceUnlockAccount = authManager.hasDeviceUnlockAccount()
+    }
+
+    val keyguardManager = remember(context) {
+        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
+    val isDeviceSecure = remember(keyguardManager) {
+        keyguardManager?.isDeviceSecure == true
+    }
+
+    val deviceCredentialLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            isLoading = true
+            errorMessage = null
+            scope.launch {
+                val res = authManager.signInWithDeviceUnlock(username)
+                isLoading = false
+                res.onSuccess { onAuthSuccess() }
+                    .onFailure { err ->
+                        errorMessage = err.localizedMessage ?: "Device unlock sign-in failed."
+                    }
+            }
+        } else {
+            errorMessage = "Device verification was canceled."
+        }
+    }
 
     val submit: () -> Unit = {
         if (!isLoading) {
             focusManager.clearFocus()
             errorMessage = null
-            isLoading = true
-            scope.launch {
-                val result = if (isCreateMode) {
-                    authManager.register(
-                        rawUsername = username,
-                        rawPassword = password,
-                        confirmPassword = confirmPassword
-                    )
+
+            if (!isCreateMode && signInMethod == SignInMethod.DEVICE_LOCK) {
+                if (!isDeviceSecure || keyguardManager == null) {
+                    errorMessage = "Set a screen lock (PIN, pattern, or biometric) in Android Settings first."
                 } else {
-                    authManager.signIn(
-                        rawUsername = username,
-                        rawPassword = password
+                    @Suppress("DEPRECATION")
+                    val confirmIntent = keyguardManager.createConfirmDeviceCredentialIntent(
+                        "Unlock DayFlow",
+                        "Verify your device lock to sign in"
                     )
+                    if (confirmIntent != null) {
+                        deviceCredentialLauncher.launch(confirmIntent)
+                    } else {
+                        errorMessage = "Device credential prompt unavailable on this device."
+                    }
                 }
-                isLoading = false
-                result.onSuccess {
-                    onAuthSuccess()
-                }.onFailure { err ->
-                    errorMessage = err.localizedMessage ?: "Authentication failed."
+            } else {
+                isLoading = true
+                scope.launch {
+                    if (isCreateMode) {
+                        val regResult = authManager.register(
+                            rawUsername = username,
+                            rawPassword = password,
+                            confirmPassword = confirmPassword,
+                            rawQuickPin = quickPin
+                        )
+                        isLoading = false
+                        regResult.onSuccess { created ->
+                            issuedRecoveryKey = created.recoveryKey
+                        }.onFailure { err ->
+                            errorMessage = err.localizedMessage ?: "Could not create account."
+                        }
+                    } else {
+                        val signInResult = when (signInMethod) {
+                            SignInMethod.PASSWORD -> authManager.signIn(username, password)
+                            SignInMethod.PIN -> authManager.signInWithPin(username, quickPin)
+                            SignInMethod.RECOVERY -> authManager.signInWithRecoveryKey(
+                                rawUsername = username,
+                                rawRecoveryKey = recoveryKeyInput,
+                                rawNewPassword = newResetPassword
+                            )
+                            SignInMethod.DEVICE_LOCK -> authManager.signInWithDeviceUnlock(username)
+                        }
+                        isLoading = false
+                        signInResult.onSuccess {
+                            onAuthSuccess()
+                        }.onFailure { err ->
+                            errorMessage = err.localizedMessage ?: "Authentication failed."
+                        }
+                    }
                 }
             }
         }
@@ -208,7 +300,7 @@ fun AuthScreen(
                 Spacer(Modifier.height(6.dp))
 
                 Text(
-                    text = "Plan tasks by category and priority, stay ahead with reminders, and build daily habit streaks.",
+                    text = "Plan tasks by category and priority, stay sharp in Focus Mode, and build daily habit streaks.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -229,7 +321,7 @@ fun AuthScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(148.dp)
+                            .height(144.dp)
                             .clip(MaterialTheme.shapes.large)
                     )
                 }
@@ -291,14 +383,50 @@ fun AuthScreen(
                         )
                     }
 
+                    AnimatedVisibility(visible = !isCreateMode) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Sign-in method",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SignInMethod.entries.forEach { method ->
+                                    FilterChip(
+                                        selected = signInMethod == method,
+                                        onClick = {
+                                            signInMethod = method
+                                            errorMessage = null
+                                        },
+                                        label = { Text(method.label) },
+                                        modifier = Modifier.testTag("signin_method_${method.name}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = username,
                         onValueChange = {
                             username = it
                             errorMessage = null
                         },
-                        label = { Text("Username") },
-                        placeholder = { Text("e.g. alex_planner") },
+                        label = {
+                            Text(
+                                if (!isCreateMode && signInMethod == SignInMethod.DEVICE_LOCK) {
+                                    "Username (optional if only 1 device-lock account)"
+                                } else {
+                                    "Username"
+                                }
+                            )
+                        },
+                        placeholder = { Text("e.g. demo or alex_planner") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.PersonOutline,
@@ -319,60 +447,62 @@ fun AuthScreen(
                             .testTag("username_input")
                     )
 
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            errorMessage = null
-                        },
-                        label = { Text("Password") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { passwordVisible = !passwordVisible },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
+                    if (isCreateMode || signInMethod == SignInMethod.PASSWORD) {
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                errorMessage = null
+                            },
+                            label = { Text("Password") },
+                            leadingIcon = {
                                 Icon(
-                                    imageVector = if (passwordVisible) {
-                                        Icons.Rounded.VisibilityOff
-                                    } else {
-                                        Icons.Rounded.Visibility
-                                    },
-                                    contentDescription = if (passwordVisible) {
-                                        "Hide password"
-                                    } else {
-                                        "Show password"
-                                    }
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null
                                 )
-                            }
-                        },
-                        singleLine = true,
-                        enabled = !isLoading,
-                        visualTransformation = if (passwordVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = if (isCreateMode) ImeAction.Next else ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                            onDone = { submit() }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("password_input")
-                    )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { passwordVisible = !passwordVisible },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) {
+                                            Icons.Rounded.VisibilityOff
+                                        } else {
+                                            Icons.Rounded.Visibility
+                                        },
+                                        contentDescription = if (passwordVisible) {
+                                            "Hide password"
+                                        } else {
+                                            "Show password"
+                                        }
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            enabled = !isLoading,
+                            visualTransformation = if (passwordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = if (isCreateMode) ImeAction.Next else ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                onDone = { submit() }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("password_input")
+                        )
+                    }
 
                     AnimatedVisibility(visible = isCreateMode) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = confirmPassword,
                                 onValueChange = {
@@ -395,20 +525,163 @@ fun AuthScreen(
                                 },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done
+                                    imeAction = ImeAction.Next
                                 ),
                                 keyboardActions = KeyboardActions(
-                                    onDone = { submit() }
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("confirm_password_input")
                             )
+                            OutlinedTextField(
+                                value = quickPin,
+                                onValueChange = { next ->
+                                    if (next.length <= 8 && next.all { it.isDigit() }) {
+                                        quickPin = next
+                                        errorMessage = null
+                                    }
+                                },
+                                label = { Text("Optional Quick PIN (4–8 digits)") },
+                                placeholder = { Text("e.g. 2026") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Pin,
+                                        contentDescription = null
+                                    )
+                                },
+                                singleLine = true,
+                                enabled = !isLoading,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.NumberPassword,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("register_pin_input")
+                            )
                             Text(
-                                text = "Username: 3–24 characters • Password: at least 6 characters",
+                                text = "Username: 3–24 chars • Password: 6+ chars • A personal Recovery Key is generated automatically.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = !isCreateMode && signInMethod == SignInMethod.PIN) {
+                        OutlinedTextField(
+                            value = quickPin,
+                            onValueChange = { next ->
+                                if (next.length <= 8 && next.all { it.isDigit() }) {
+                                    quickPin = next
+                                    errorMessage = null
+                                }
+                            },
+                            label = { Text("Quick PIN (4–8 digits)") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pin,
+                                    contentDescription = null
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !isLoading,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quick_pin_input")
+                        )
+                    }
+
+                    AnimatedVisibility(visible = !isCreateMode && signInMethod == SignInMethod.RECOVERY) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = recoveryKeyInput,
+                                onValueChange = {
+                                    recoveryKeyInput = it.uppercase()
+                                    errorMessage = null
+                                },
+                                label = { Text("Recovery Key") },
+                                placeholder = { Text("DF-XXXX-XXXX-XXXX") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null
+                                    )
+                                },
+                                singleLine = true,
+                                enabled = !isLoading,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("recovery_key_input")
+                            )
+                            OutlinedTextField(
+                                value = newResetPassword,
+                                onValueChange = {
+                                    newResetPassword = it
+                                    errorMessage = null
+                                },
+                                label = { Text("Set new password (optional)") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null
+                                    )
+                                },
+                                singleLine = true,
+                                enabled = !isLoading,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("recovery_new_password_input")
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = !isCreateMode && signInMethod == SignInMethod.DEVICE_LOCK) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (!isDeviceSecure) {
+                                        "No Android screen lock detected on this device."
+                                    } else if (!hasDeviceUnlockAccount) {
+                                        "Sign in once with Password or Quick PIN, then enable Device Lock in Preferences."
+                                    } else {
+                                        "Use your device biometric, pattern, or screen PIN to unlock DayFlow."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
 
@@ -449,10 +722,12 @@ fun AuthScreen(
                             )
                         } else {
                             Text(
-                                text = if (isCreateMode) {
-                                    stringResource(R.string.create_account)
-                                } else {
-                                    stringResource(R.string.sign_in)
+                                text = when {
+                                    isCreateMode -> stringResource(R.string.create_account)
+                                    signInMethod == SignInMethod.DEVICE_LOCK -> "Verify Device Lock"
+                                    signInMethod == SignInMethod.PIN -> "Unlock with PIN"
+                                    signInMethod == SignInMethod.RECOVERY -> "Sign in with Recovery Key"
+                                    else -> stringResource(R.string.sign_in)
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
@@ -464,7 +739,11 @@ fun AuthScreen(
                         OutlinedButton(
                             onClick = {
                                 username = LocalAuthManager.SAMPLE_USERNAME
-                                password = LocalAuthManager.SAMPLE_PASSWORD
+                                when (signInMethod) {
+                                    SignInMethod.PIN -> quickPin = LocalAuthManager.SAMPLE_PIN
+                                    SignInMethod.RECOVERY -> recoveryKeyInput = LocalAuthManager.SAMPLE_RECOVERY_KEY
+                                    else -> password = LocalAuthManager.SAMPLE_PASSWORD
+                                }
                                 errorMessage = null
                             },
                             enabled = !isLoading,
@@ -475,7 +754,11 @@ fun AuthScreen(
                                 .testTag("fill_sample_login_button")
                         ) {
                             Text(
-                                text = "Use sample login (${LocalAuthManager.SAMPLE_USERNAME} / ${LocalAuthManager.SAMPLE_PASSWORD})",
+                                text = when (signInMethod) {
+                                    SignInMethod.PIN -> "Use sample PIN (${LocalAuthManager.SAMPLE_USERNAME} / ${LocalAuthManager.SAMPLE_PIN})"
+                                    SignInMethod.RECOVERY -> "Use sample recovery (${LocalAuthManager.SAMPLE_USERNAME})"
+                                    else -> "Use sample login (${LocalAuthManager.SAMPLE_USERNAME} / ${LocalAuthManager.SAMPLE_PASSWORD})"
+                                },
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -485,7 +768,7 @@ fun AuthScreen(
                         text = if (isCreateMode) {
                             "Already have an account? Switch to Sign in above."
                         } else {
-                            "New here? Tap Create account above or try the sample login."
+                            "Secured on-device with salted PBKDF2 hashing & 5-attempt lockout protection."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -506,8 +789,8 @@ fun AuthScreen(
                 FeatureHighlightRow(
                     icon = Icons.Rounded.NotificationsActive,
                     tint = MaterialTheme.colorScheme.secondary,
-                    title = "Local Task Reminders",
-                    subtitle = "Receive timely on-device alerts before tasks start."
+                    title = "Focus Sanctuary & Reminders",
+                    subtitle = "Dedicated Pomodoro Focus tab, box breathing reset, and timely alerts."
                 )
                 FeatureHighlightRow(
                     icon = Icons.Rounded.LocalFireDepartment,
@@ -517,6 +800,60 @@ fun AuthScreen(
                 )
             }
         }
+    }
+
+    if (issuedRecoveryKey != null) {
+        val keyText = issuedRecoveryKey.orEmpty()
+        AlertDialog(
+            onDismissRequest = {
+                issuedRecoveryKey = null
+                onAuthSuccess()
+            },
+            title = { Text("Save Your Recovery Key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Keep this one-time key safe. You can use it to sign back in or reset your password if you ever forget it:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = keyText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        issuedRecoveryKey = null
+                        onAuthSuccess()
+                    }
+                ) {
+                    Text("I Saved It")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(keyText))
+                    }
+                ) {
+                    Text("Copy")
+                }
+            }
+        )
     }
 }
 

@@ -1,12 +1,17 @@
 <resources>
     <string name="app_name">DayFlow</string>
     <string name="tab_schedule">Schedule</string>
+    <string name="tab_focus">Focus</string>
     <string name="tab_habits">Habits</string>
     <string name="tab_summary">Summary</string>
     <string name="tab_coach">Coach</string>
     <string name="sign_in">Sign in</string>
     <string name="create_account">Create account</string>
     <string name="sign_out">Sign out</string>
+    <string name="sign_in_password">Password</string>
+    <string name="sign_in_pin">Quick PIN</string>
+    <string name="sign_in_recovery">Recovery Key</string>
+    <string name="sign_in_device_lock">Device Lock</string>
     <string name="notification_channel_name">Task Reminders</string>
     <string name="notification_channel_desc">Local alerts for upcoming scheduled tasks</string>
     <string name="permission_notifications_title">Enable Task Reminders</string>

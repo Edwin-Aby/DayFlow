@@ -142,6 +142,7 @@ fun ScheduleScreen(
     onStopFocus: () -> Unit,
     onRescheduleToToday: (ScheduleTask) -> Unit,
     onRescheduleToTomorrow: (ScheduleTask) -> Unit,
+    onRescheduleAllOverdue: () -> Unit,
     onBookFreeSlot: (Int) -> Unit,
     onAddTask: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -203,6 +204,15 @@ fun ScheduleScreen(
                         onAddFiveMinutes = onAddFiveMinutesFocus,
                         onComplete = onCompleteFocusedTask,
                         onStop = onStopFocus
+                    )
+                }
+            }
+
+            if (uiState.overduePendingCount > 0 && !uiState.isGlobalSearchActive) {
+                item(key = "overdue_banner") {
+                    OverdueCatchUpBanner(
+                        overdueCount = uiState.overduePendingCount,
+                        onMoveAllToToday = onRescheduleAllOverdue
                     )
                 }
             }
@@ -777,6 +787,55 @@ private fun NotificationPermissionCard(onAllowClick: () -> Unit) {
                     .testTag("allow_notifications_button")
             ) {
                 Text(stringResource(R.string.allow_notifications))
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverdueCatchUpBanner(
+    overdueCount: Int,
+    onMoveAllToToday: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("overdue_catchup_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.EventRepeat,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$overdueCount overdue ${if (overdueCount == 1) "task" else "tasks"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                Text(
+                    text = "Roll them forward to Today in one tap.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onMoveAllToToday,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("move_overdue_today_button")
+            ) {
+                Text("Move to Today")
             }
         }
     }
