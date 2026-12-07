@@ -65,6 +65,10 @@ object QwenStreamClient {
 
         if (mode == CoachConnectionMode.BYOK) {
             requestBuilder.header("Authorization", "Bearer ${config.customApiKey.trim()}")
+            if (config.providerPreset == CoachProviderPreset.OPENROUTER_FREE) {
+                requestBuilder.header("HTTP-Referer", "https://github.com/dayflow-app/dayflow")
+                requestBuilder.header("X-Title", "DayFlow")
+            }
         }
 
         client.newCall(requestBuilder.build()).execute().use { response ->

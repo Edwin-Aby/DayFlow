@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,14 +53,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -70,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.DailyHabit
 import com.example.model.HabitTimeOfDay
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.bounceScale
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -91,14 +99,14 @@ fun HabitsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "habits_header") {
@@ -120,33 +128,30 @@ fun HabitsScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassIconButton(
+                            icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                            isDarkTheme = isDarkTheme,
                             onClick = onToggleTheme,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LiquidGlassIconButton(
+                            icon = Icons.Rounded.AccountCircle,
+                            contentDescription = "Reminders and account",
+                            isDarkTheme = isDarkTheme,
                             onClick = onOpenProfile,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Reminders and account",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
             item(key = "progress_hero") {
-                HabitStreakProgressCard(uiState = uiState)
+                HabitStreakProgressCard(uiState = uiState, isDarkTheme = isDarkTheme)
             }
 
             if (uiState.errorMessage != null) {
@@ -231,6 +236,7 @@ fun HabitsScreen(
                             habit = habit,
                             todayKey = uiState.todayKey,
                             last7DaysKeys = uiState.last7DaysKeys,
+                            isDarkTheme = isDarkTheme,
                             onToggleDate = { dateKey -> onToggleHabitDate(habit, dateKey) },
                             onClick = { onEditHabit(habit) },
                             modifier = Modifier.animateItem(
@@ -247,7 +253,10 @@ fun HabitsScreen(
 }
 
 @Composable
-private fun HabitStreakProgressCard(uiState: HabitsDashboardUiState) {
+private fun HabitStreakProgressCard(
+    uiState: HabitsDashboardUiState,
+    isDarkTheme: Boolean
+) {
     val extendedColors = LocalDayFlowColors.current
     val targetProgress = if (uiState.totalHabitsCount > 0) {
         uiState.completedTodayCount.toFloat() / uiState.totalHabitsCount.toFloat()
@@ -267,11 +276,17 @@ private fun HabitStreakProgressCard(uiState: HabitsDashboardUiState) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(18.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -449,6 +464,7 @@ private fun HabitStreakCard(
     habit: DailyHabit,
     todayKey: String,
     last7DaysKeys: List<String>,
+    isDarkTheme: Boolean = false,
     onToggleDate: (String) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -470,23 +486,33 @@ private fun HabitStreakCard(
         label = "habitFlameScale"
     )
 
+    val cardInteraction = remember { MutableInteractionSource() }
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         ),
-        border = BorderStroke(
-            1.dp,
-            if (isDoneToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            else MaterialTheme.colorScheme.outlineVariant
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(
+            isDarkTheme = isDarkTheme,
+            accent = if (isDoneToday) MaterialTheme.colorScheme.primary else catColor.copy(alpha = 0.45f)
         ),
         modifier = modifier
             .fillMaxWidth()
+            .bounceScale(cardInteraction, pressedScale = 0.985f)
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = ripple(),
+                onClick = onClick
+            )
             .testTag("habit_card_${habit.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(14.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically

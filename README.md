@@ -63,13 +63,12 @@
 
 So anyone who downloads your GitHub release APK gets the AI Coach immediately with **zero user setup** and **zero exposed keys** in your repository:
 
-1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com) -> **Workers & Pages** -> **Create Worker**.
-2. Paste the contents of [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js) and deploy.
-3. Under the Worker's **Settings -> Variables and Secrets**, add an encrypted **Secret**:
+1. Connect your GitHub repository in [dash.cloudflare.com](https://dash.cloudflare.com) -> **Workers & Pages** -> **Create** (or import an existing repo). The bundled [`wrangler.toml`](wrangler.toml) points Cloudflare directly to [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js), so `npx wrangler deploy` from `/` works automatically.
+2. Under the Worker's **Settings -> Variables and Secrets**, add an encrypted **Secret**:
    - Name: `AI_API_KEY`
-   - Value: Your Alibaba Model Studio (DashScope Intl), OpenRouter, or Groq key
-   - *(Optional)* Set `UPSTREAM_URL` (defaults to Alibaba DashScope Intl) and `DEFAULT_MODEL` (defaults to `qwen-plus`).
-4. Paste your Worker URL (`https://dayflow-coach.<your-subdomain>.workers.dev`) into `DEFAULT_COACH_PROXY_URL` in `app/build.gradle.kts` before building/releasing, **or** paste it anytime inside **Preferences & Security -> AI Coach Connection** in the app.
+   - Value: Your OpenRouter (`sk-or-...`), Alibaba Model Studio, or Groq (`gsk_...`) key *(OpenRouter keys automatically route to `:free` Qwen models)*.
+3. Visit your Worker URL (`https://dayflow.<your-subdomain>.workers.dev`) in a browser—you should see `{"ok":true,"configured":true,...}`.
+4. Paste that Worker URL into `DEFAULT_COACH_PROXY_URL` in `app/build.gradle.kts` before releasing, **or** paste it anytime inside **Preferences & Security -> AI Coach Connection** in the app.
 
 ---
 

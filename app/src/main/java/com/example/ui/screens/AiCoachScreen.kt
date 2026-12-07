@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,10 +82,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.CoachConnectionMode
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.bounceScale
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.viewmodel.AiCoachScreenState
 import com.example.viewmodel.ChatAuthor
 import com.example.viewmodel.CoachChatMessage
@@ -119,7 +125,7 @@ fun AiCoachScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -150,43 +156,35 @@ fun AiCoachScreen(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiquidGlassIconButton(
+                        icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                        isDarkTheme = isDarkTheme,
                         onClick = onToggleTheme,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     if (uiState.messages.isNotEmpty() && !isBusy) {
-                        IconButton(
+                        LiquidGlassIconButton(
+                            icon = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear chat history",
+                            isDarkTheme = isDarkTheme,
                             onClick = onClearChat,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("coach_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteSweep,
-                                contentDescription = "Clear chat history",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenProfile,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("coach_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "Coach connection and account",
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("coach_clear_button")
                         )
                     }
+                    LiquidGlassIconButton(
+                        icon = Icons.Rounded.AccountCircle,
+                        contentDescription = "Coach connection and account",
+                        isDarkTheme = isDarkTheme,
+                        onClick = onOpenProfile,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("coach_settings_button")
+                    )
                 }
             }
 
@@ -194,11 +192,15 @@ fun AiCoachScreen(
             val cfg = uiState.connectionConfig
             Surface(
                 color = if (cfg.isReady) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.48f)
                 } else {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.44f else 0.56f)
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = liquidLensBorder(
+                    isDarkTheme = isDarkTheme,
+                    accent = if (cfg.isReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
@@ -345,6 +347,7 @@ fun AiCoachScreen(
                     CoachWelcomeCard(
                         role = uiState.selectedRole,
                         isReady = cfg.isReady,
+                        isDarkTheme = isDarkTheme,
                         onSetupClick = onOpenProfile,
                         onPromptClick = { prompt ->
                             onSendMessage(prompt)
@@ -363,6 +366,7 @@ fun AiCoachScreen(
                     items(uiState.messages, key = { it.id }) { message ->
                         AnimatedChatBubble(
                             message = message,
+                            isDarkTheme = isDarkTheme,
                             onApplySuggestion = { idx, suggestion ->
                                 onApplySuggestedTask(message.id, idx, suggestion)
                             }
@@ -371,12 +375,12 @@ fun AiCoachScreen(
                 }
             }
 
-            // Composer Bar
+            // Liquid Lens Composer Bar
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                tonalElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.82f else 0.90f),
+                shape = RoundedCornerShape(26.dp),
+                border = liquidLensBorder(isDarkTheme = isDarkTheme),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 12.dp)
@@ -407,6 +411,7 @@ fun AiCoachScreen(
 
                     Spacer(Modifier.width(6.dp))
 
+                    val sendInteraction = remember { MutableInteractionSource() }
                     FilledIconButton(
                         onClick = {
                             val toSend = inputText.trim()
@@ -416,12 +421,14 @@ fun AiCoachScreen(
                             }
                         },
                         enabled = inputText.isNotBlank() && !isBusy,
+                        interactionSource = sendInteraction,
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .bounceScale(sendInteraction, pressedScale = 0.88f)
                             .testTag("coach_send_button")
                     ) {
                         if (isBusy) {
@@ -448,6 +455,7 @@ fun AiCoachScreen(
 private fun CoachWelcomeCard(
     role: CoachRole,
     isReady: Boolean,
+    isDarkTheme: Boolean,
     onSetupClick: () -> Unit,
     onPromptClick: (String) -> Unit
 ) {
@@ -462,9 +470,10 @@ private fun CoachWelcomeCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -473,11 +482,12 @@ private fun CoachWelcomeCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.84f)
                         )
                     )
                 )
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
@@ -553,6 +563,7 @@ private fun CoachWelcomeCard(
 @Composable
 private fun AnimatedChatBubble(
     message: CoachChatMessage,
+    isDarkTheme: Boolean,
     onApplySuggestion: (Int, CoachSuggestedTask) -> Unit
 ) {
     var visible by remember(message.id) { mutableStateOf(false) }
@@ -576,7 +587,7 @@ private fun AnimatedChatBubble(
                 color = if (isUser) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surface
+                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.90f)
                 },
                 contentColor = if (isUser) {
                     MaterialTheme.colorScheme.onPrimary
@@ -584,12 +595,17 @@ private fun AnimatedChatBubble(
                     MaterialTheme.colorScheme.onSurface
                 },
                 shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = if (isUser) 18.dp else 4.dp,
-                    bottomEnd = if (isUser) 4.dp else 18.dp
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = if (isUser) 20.dp else 6.dp,
+                    bottomEnd = if (isUser) 6.dp else 20.dp
                 ),
-                border = if (!isUser) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                shadowElevation = if (isUser) 3.dp else 2.dp,
+                border = if (!isUser) {
+                    liquidLensBorder(isDarkTheme = isDarkTheme)
+                } else {
+                    BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                },
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .padding(

@@ -23,6 +23,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +98,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +130,10 @@ import com.example.model.TaskCategory
 import com.example.model.TaskPriority
 import com.example.model.ThemeMode
 import com.example.ui.components.FlowPointsPill
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.bounceScale
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -188,14 +194,14 @@ fun ScheduleScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "header") {
@@ -249,6 +255,7 @@ fun ScheduleScreen(
                             isSelected = dateKey == uiState.selectedDateKey,
                             isToday = dateKey == todayKey,
                             pendingCount = uiState.taskCountsByDate[dateKey] ?: 0,
+                            isDarkTheme = isDarkTheme,
                             onClick = { onSelectDate(dateKey) }
                         )
                     }
@@ -274,6 +281,7 @@ fun ScheduleScreen(
                         completedCount = uiState.completedDayTaskCount,
                         nextReminderTask = uiState.nextReminderTask,
                         nextFreeSlot = uiState.nextFreeSlot,
+                        isDarkTheme = isDarkTheme,
                         onBookFreeSlot = onBookFreeSlot
                     )
                 }
@@ -442,6 +450,7 @@ fun ScheduleScreen(
                                 isPastDate = task.dateKey < todayKey,
                                 isFocused = focusTimerState?.taskId == task.id,
                                 isLast = index == uiState.dayTasks.lastIndex,
+                                isDarkTheme = isDarkTheme,
                                 onToggleComplete = { onToggleTask(task) },
                                 onStartFocus = { onStartFocus(task) },
                                 onDuplicate = { onDuplicateTask(task) },
@@ -554,7 +563,10 @@ private fun ScheduleTopHeader(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AnimatedVisibility(visible = selectedDateKey != todayKey) {
                     TextButton(
                         onClick = onJumpToToday,
@@ -565,46 +577,30 @@ private fun ScheduleTopHeader(
                         Text("Today")
                     }
                 }
-                IconButton(
+                LiquidGlassIconButton(
+                    icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                    isDarkTheme = isDarkTheme,
                     onClick = onToggleTheme,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("theme_cycle_button")
-                ) {
-                    Icon(
-                        imageVector = if (isDarkTheme) {
-                            Icons.Rounded.LightMode
-                        } else {
-                            Icons.Rounded.DarkMode
-                        },
-                        contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("theme_cycle_button")
+                )
+                LiquidGlassIconButton(
+                    icon = Icons.Rounded.CalendarMonth,
+                    contentDescription = "Choose date",
+                    isDarkTheme = isDarkTheme,
                     onClick = onOpenDatePicker,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("open_date_picker_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = "Choose date",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("open_date_picker_button")
+                )
+                LiquidGlassIconButton(
+                    icon = Icons.Rounded.AccountCircle,
+                    contentDescription = "Preferences and account",
+                    isDarkTheme = isDarkTheme,
                     onClick = onOpenProfile,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("open_profile_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountCircle,
-                        contentDescription = "Preferences and account",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("open_profile_button")
+                )
             }
         }
 
@@ -656,11 +652,11 @@ private fun GlobalSearchSection(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1022,34 +1018,49 @@ private fun DayStripPill(
     isSelected: Boolean,
     isToday: Boolean,
     pendingCount: Int,
+    isDarkTheme: Boolean,
     onClick: () -> Unit
 ) {
     val (dow, dom) = remember(dateKey) { DateUtils.formatDayPill(dateKey) }
     val containerColor by animateColorAsState(
         targetValue = when {
             isSelected -> MaterialTheme.colorScheme.primary
-            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.surface
+            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.76f else 0.84f)
         },
         label = "dayPillBg"
+    )
+    val pillScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "dayPillScale"
     )
     val contentColor = when {
         isSelected -> MaterialTheme.colorScheme.onPrimary
         isToday -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
         color = containerColor,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = if (isSelected) 6.dp else 1.dp,
         border = if (!isSelected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        } else null,
+            liquidLensBorder(isDarkTheme = isDarkTheme)
+        } else {
+            BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+        },
         modifier = Modifier
-            .width(56.dp)
+            .width(58.dp)
             .minimumInteractiveComponentSize()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .bounceScale(interactionSource, pressedScale = 0.92f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = onClick
+            )
             .testTag("date_chip_$dateKey")
     ) {
         Column(
@@ -1091,6 +1102,7 @@ private fun DayMomentumCard(
     completedCount: Int,
     nextReminderTask: ScheduleTask?,
     nextFreeSlot: Pair<Int, Int>?,
+    isDarkTheme: Boolean,
     onBookFreeSlot: (Int) -> Unit
 ) {
     val extendedColors = LocalDayFlowColors.current
@@ -1112,9 +1124,10 @@ private fun DayMomentumCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -1124,10 +1137,11 @@ private fun DayMomentumCard(
                     Brush.linearGradient(
                         colors = listOf(
                             heroAccent,
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
                         )
                     )
                 )
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -1412,6 +1426,7 @@ private fun TaskTimelineRow(
     onTagClick: (String) -> Unit,
     onRescheduleToToday: () -> Unit,
     onRescheduleToTomorrow: () -> Unit,
+    isDarkTheme: Boolean = false,
     onClick: () -> Unit
 ) {
     val extendedColors = LocalDayFlowColors.current
@@ -1464,26 +1479,38 @@ private fun TaskTimelineRow(
 
         Spacer(Modifier.width(8.dp))
 
+        val cardInteraction = remember { MutableInteractionSource() }
         Card(
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = when {
-                    isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                    task.completed -> MaterialTheme.colorScheme.surfaceContainerLow
-                    else -> MaterialTheme.colorScheme.surface
+                    isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.36f)
+                    task.completed -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.72f else 0.80f)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
                 }
             ),
-            border = BorderStroke(
-                width = if (isFocused) 1.5.dp else 1.dp,
-                color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            elevation = CardDefaults.cardElevation(defaultElevation = if (task.completed) 0.dp else 3.dp),
+            border = liquidLensBorder(
+                isDarkTheme = isDarkTheme,
+                accent = if (isFocused) MaterialTheme.colorScheme.primary else catColor.copy(alpha = 0.55f),
+                width = if (isFocused) 1.5.dp else 1.dp
             ),
             modifier = Modifier
                 .weight(1f)
+                .bounceScale(cardInteraction, pressedScale = 0.985f)
                 .clip(MaterialTheme.shapes.medium)
-                .clickable(onClick = onClick)
+                .clickable(
+                    interactionSource = cardInteraction,
+                    indication = ripple(),
+                    onClick = onClick
+                )
                 .testTag("task_card_${task.id}")
         ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+            ) {
                 Box(
                     modifier = Modifier
                         .width(5.dp)

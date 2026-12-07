@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +94,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.LocalAuthManager
+import com.example.ui.components.AmbientLiquidBackdrop
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.bounceScale
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import kotlinx.coroutines.launch
@@ -230,9 +236,15 @@ fun AuthScreen(
                     )
                 )
             )
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding()
     ) {
+        AmbientLiquidBackdrop(isDarkTheme = isDarkTheme)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -253,8 +265,9 @@ fun AuthScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(50.dp)
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.72f else 0.85f),
+                        shape = RoundedCornerShape(50.dp),
+                        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = MaterialTheme.colorScheme.primary)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -275,18 +288,14 @@ fun AuthScreen(
                         }
                     }
 
-                    IconButton(
+                    LiquidGlassIconButton(
+                        icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                        isDarkTheme = isDarkTheme,
                         onClick = onToggleTheme,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("auth_theme_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("auth_theme_toggle_button")
+                    )
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -310,9 +319,10 @@ fun AuthScreen(
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.88f else 0.94f)
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    border = liquidLensBorder(isDarkTheme = isDarkTheme),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Image(
@@ -330,14 +340,16 @@ fun AuthScreen(
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = liquidLensBorder(isDarkTheme = isDarkTheme),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .liquidOpticalSheen(isDarkTheme = isDarkTheme)
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -700,9 +712,11 @@ fun AuthScreen(
                         }
                     }
 
+                    val submitInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = submit,
                         enabled = !isLoading,
+                        interactionSource = submitInteraction,
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -711,6 +725,7 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
+                            .bounceScale(submitInteraction, pressedScale = 0.96f)
                             .minimumInteractiveComponentSize()
                             .testTag("auth_submit_button")
                     ) {
@@ -799,6 +814,7 @@ fun AuthScreen(
                     subtitle = "Earn bonus points and celebration badges when exceeding daily goals."
                 )
             }
+        }
         }
     }
 

@@ -2,16 +2,32 @@
  * DayFlow Free AI Coach Proxy — Cloudflare Worker
  *
  * Deploy once on Cloudflare Workers (free tier: 100,000 requests/day) so every
- * DayFlow APK user can use Qwen / OpenRouter / Groq without embedding an API key in the APK.
+ * DayFlow APK user can use Qwen via OpenRouter, Alibaba DashScope, or Groq
+ * without embedding an API key in the APK.
  *
- * Environment Variables (set via `wrangler secret put` or Cloudflare Dashboard -> Settings -> Variables):
- *   AI_API_KEY       (Secret)  Your Alibaba Model Studio (Qwen), OpenRouter, or Groq API key
- *   UPSTREAM_URL     (Text)    Optional. Default: https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions
- *   DEFAULT_MODEL    (Text)    Optional. Default: qwen-plus
- *   ALLOWED_MODELS   (Text)    Optional comma-separated allowlist, e.g. "qwen-plus,qwen-turbo,qwen3-235b-a22b"
+ * Environment Variables (Cloudflare Dashboard -> Settings -> Variables and Secrets):
+ *   AI_API_KEY       (Secret)  Your OpenRouter (sk-or-...), Alibaba Model Studio, or Groq (gsk_...) key
+ *   UPSTREAM_URL     (Text)    Optional override; auto-detected from AI_API_KEY prefix if omitted
+ *   DEFAULT_MODEL    (Text)    Optional override (e.g. "qwen/qwen3-32b:free" or "qwen-plus")
+ *   ALLOWED_MODELS   (Text)    Optional comma-separated allowlist
  */
 
-const DEFAULT_UPSTREAM = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
+const DASHSCOPE_UPSTREAM = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
+const OPENROUTER_UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
+const GROQ_UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
+
+const OPENROUTER_MODEL_MAP = {
+  "qwen-turbo": "qwen/qwen-2.5-7b-instruct:free",
+  "qwen-plus": "qwen/qwen3-32b:free",
+  "qwen-max": "qwen/qwen3-235b-a22b:free",
+};
+
+const GROQ_MODEL_MAP = {
+  "qwen-turbo": "llama-3.1-8b-instant",
+  "qwen-plus": "qwen/qwen3-32b",
+  "qwen-max": "llama-3.3-70b-versatile",
+};
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -34,10 +50,57 @@ function isRateLimited(ip) {
   return entry.count > MAX_REQUESTS_PER_WINDOW;
 }
 
+function resolveUpstreamUrl(env) {
+  if (env.UPSTREAM_URL && env.UPSTREAM_URL.trim().length > 0) {
+    return env.UPSTREAM_URL.trim();
+  }
+  const key = (env.AI_API_KEY || "").trim();
+  if (key.startsWith("sk-or-")) return OPENROUTER_UPSTREAM;
+  if (key.startsWith("gsk_")) return GROQ_UPSTREAM;
+  return DASHSCOPE_UPSTREAM;
+}
+
+function resolveUpstreamModel(requestedModel, upstreamUrl, env) {
+  const base = requestedModel || env.DEFAULT_MODEL || "qwen-plus";
+  const allowed = env.ALLOWED_MODELS
+    ? env.ALLOWED_MODELS.split(",").map((m) => m.trim()).filter(Boolean)
+    : null;
+
+  let chosen = base;
+  if (upstreamUrl.includes("openrouter.ai")) {
+    chosen = OPENROUTER_MODEL_MAP[base] || (base.includes("/") ? base : (env.DEFAULT_MODEL || "qwen/qwen3-32b:free"));
+  } else if (upstreamUrl.includes("groq.com")) {
+    chosen = GROQ_MODEL_MAP[base] || (env.DEFAULT_MODEL || base);
+  }
+
+  if (allowed && allowed.length > 0 && !allowed.includes(chosen)) {
+    return env.DEFAULT_MODEL || allowed[0];
+  }
+  return chosen;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (request.method === "GET") {
+      const upstreamUrl = resolveUpstreamUrl(env);
+      const provider = upstreamUrl.includes("openrouter.ai")
+        ? "openrouter"
+        : upstreamUrl.includes("groq.com")
+          ? "groq"
+          : "dashscope";
+      return Response.json(
+        {
+          ok: true,
+          service: "DayFlow Free AI Coach Proxy",
+          configured: Boolean(env.AI_API_KEY && env.AI_API_KEY.trim().length > 0),
+          provider,
+          defaultModel: resolveUpstreamModel("", upstreamUrl, env),
+        },
+        { status: 200, headers: CORS_HEADERS }
+      );
     }
     if (request.method !== "POST") {
       return Response.json({ error: "Method not allowed" }, { status: 405, headers: CORS_HEADERS });
@@ -69,20 +132,22 @@ export default {
       return Response.json({ error: "messages array is required" }, { status: 400, headers: CORS_HEADERS });
     }
 
-    const requestedModel = typeof payload.model === "string" ? payload.model : (env.DEFAULT_MODEL || "qwen-plus");
-    const allowed = env.ALLOWED_MODELS
-      ? env.ALLOWED_MODELS.split(",").map((m) => m.trim()).filter(Boolean)
-      : null;
-    const model = allowed && allowed.length > 0 && !allowed.includes(requestedModel)
-      ? (env.DEFAULT_MODEL || allowed[0])
-      : requestedModel;
+    const upstreamUrl = resolveUpstreamUrl(env);
+    const requestedModel = typeof payload.model === "string" ? payload.model : "";
+    const model = resolveUpstreamModel(requestedModel, upstreamUrl, env);
 
-    const upstreamResp = await fetch(env.UPSTREAM_URL || DEFAULT_UPSTREAM, {
+    const upstreamHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${env.AI_API_KEY.trim()}`,
+    };
+    if (upstreamUrl.includes("openrouter.ai")) {
+      upstreamHeaders["HTTP-Referer"] = "https://github.com/dayflow-app/dayflow";
+      upstreamHeaders["X-Title"] = "DayFlow";
+    }
+
+    const upstreamResp = await fetch(upstreamUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.AI_API_KEY}`,
-      },
+      headers: upstreamHeaders,
       body: JSON.stringify({
         model,
         messages,

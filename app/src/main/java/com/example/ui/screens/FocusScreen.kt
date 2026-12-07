@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +76,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,6 +98,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ScheduleTask
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.bounceScale
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -149,7 +155,7 @@ fun FocusScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -179,31 +185,26 @@ fun FocusScreen(
                         )
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassIconButton(
+                            icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                            isDarkTheme = isDarkTheme,
                             onClick = onToggleTheme,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("focus_theme_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("focus_theme_toggle")
+                        )
+                        LiquidGlassIconButton(
+                            icon = Icons.Rounded.AccountCircle,
+                            contentDescription = "Preferences and account",
+                            isDarkTheme = isDarkTheme,
                             onClick = onOpenProfile,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("focus_profile_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Preferences and account",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("focus_profile_button")
+                        )
                     }
                 }
             }
@@ -213,6 +214,7 @@ fun FocusScreen(
                     timerState = focusTimerState,
                     dashboardState = dashboardState,
                     selectedTask = selectedTask,
+                    isDarkTheme = isDarkTheme,
                     zenModeEnabled = zenModeEnabled,
                     onToggleZenMode = { zenModeEnabled = !zenModeEnabled },
                     onSelectPreset = onSelectPreset,
@@ -234,6 +236,7 @@ fun FocusScreen(
                 ) {
                     FocusGoalStatsCard(
                         dashboardState = dashboardState,
+                        isDarkTheme = isDarkTheme,
                         onToggleSoundChime = onToggleSoundChime,
                         onGoalMinutesChange = onGoalMinutesChange
                     )
@@ -246,7 +249,7 @@ fun FocusScreen(
                     enter = fadeIn(tween(220)) + expandVertically(),
                     exit = fadeOut(tween(180)) + shrinkVertically()
                 ) {
-                    BoxBreathingResetCard()
+                    BoxBreathingResetCard(isDarkTheme = isDarkTheme)
                 }
             }
 
@@ -326,26 +329,29 @@ fun FocusScreen(
                         val catColor = extendedColors.colorFor(task.categoryEnum())
                         val isLinked = dashboardState.linkedTaskId == task.id ||
                             focusTimerState?.taskId == task.id
+                        val queueInteraction = remember { MutableInteractionSource() }
 
                         Surface(
                             color = if (isLinked) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.44f else 0.40f)
                             } else {
-                                MaterialTheme.colorScheme.surface
+                                MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
                             },
                             shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(
-                                width = if (isLinked) 1.5.dp else 1.dp,
-                                color = if (isLinked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
+                            shadowElevation = 2.dp,
+                            border = liquidLensBorder(
+                                isDarkTheme = isDarkTheme,
+                                accent = if (isLinked) MaterialTheme.colorScheme.primary else catColor.copy(alpha = 0.5f),
+                                width = if (isLinked) 1.5.dp else 1.dp
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .bounceScale(queueInteraction, pressedScale = 0.985f)
                                 .clip(MaterialTheme.shapes.medium)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = queueInteraction,
+                                    indication = ripple()
+                                ) {
                                     if (focusTimerState == null) {
                                         onSelectLinkedTask(if (isLinked) null else task)
                                     }
@@ -407,6 +413,7 @@ private fun FocusDialCard(
     timerState: FocusTimerState?,
     dashboardState: FocusModeDashboardState,
     selectedTask: ScheduleTask?,
+    isDarkTheme: Boolean,
     zenModeEnabled: Boolean,
     onToggleZenMode: () -> Unit,
     onSelectPreset: (minutes: Int, label: String, isBreak: Boolean) -> Unit,
@@ -468,9 +475,10 @@ private fun FocusDialCard(
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.82f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = ringColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("focus_dial_card")
@@ -481,11 +489,12 @@ private fun FocusDialCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            ringColor.copy(alpha = if (isDarkTheme) 0.22f else 0.14f),
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.84f)
                         )
                     )
                 )
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
         ) {
             Column(
                 modifier = Modifier
@@ -724,13 +733,16 @@ private fun FocusDialCard(
                         }
                     }
 
+                    val startInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = onStartSession,
+                        interactionSource = startInteraction,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
                             .minimumInteractiveComponentSize()
+                            .bounceScale(startInteraction, pressedScale = 0.96f)
                             .testTag("focus_start_button")
                     ) {
                         Icon(
@@ -829,6 +841,7 @@ private fun FocusDialCard(
 @Composable
 private fun FocusGoalStatsCard(
     dashboardState: FocusModeDashboardState,
+    isDarkTheme: Boolean,
     onToggleSoundChime: () -> Unit,
     onGoalMinutesChange: (Int) -> Unit
 ) {
@@ -838,12 +851,17 @@ private fun FocusGoalStatsCard(
 
     Card(
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -939,7 +957,7 @@ private fun FocusGoalStatsCard(
 }
 
 @Composable
-private fun BoxBreathingResetCard() {
+private fun BoxBreathingResetCard(isDarkTheme: Boolean) {
     var active by remember { mutableStateOf(false) }
     var tickSeconds by remember { mutableIntStateOf(0) }
 
@@ -975,13 +993,17 @@ private fun BoxBreathingResetCard() {
 
     Card(
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = MaterialTheme.colorScheme.secondary),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween

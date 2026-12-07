@@ -327,6 +327,7 @@ fun FlowPointsPill(
 @Composable
 fun RewardShowcaseCard(
     rewardSummary: RewardSummary,
+    isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalDayFlowColors.current
@@ -344,14 +345,19 @@ fun RewardShowcaseCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = extendedColors.streakAmber.copy(alpha = 0.6f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("reward_showcase_card")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(16.dp)
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

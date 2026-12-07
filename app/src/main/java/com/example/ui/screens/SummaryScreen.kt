@@ -74,7 +74,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.RewardSummary
+import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.RewardShowcaseCard
+import com.example.ui.components.liquidLensBorder
+import com.example.ui.components.liquidOpticalSheen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
@@ -101,7 +104,7 @@ fun SummaryScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -130,20 +133,24 @@ fun SummaryScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassIconButton(
+                            icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                            isDarkTheme = isDarkTheme,
                             onClick = onToggleTheme,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         val context = LocalContext.current
                         if (!uiState.isLoading) {
-                            IconButton(
+                            LiquidGlassIconButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = "Share weekly summary",
+                                isDarkTheme = isDarkTheme,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 onClick = {
                                     val report = buildString {
                                         appendLine("DayFlow Weekly Summary (Last 7 Days)")
@@ -161,27 +168,16 @@ fun SummaryScreen(
                                     }
                                     context.startActivity(Intent.createChooser(sendIntent, "Share Weekly Summary"))
                                 },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("share_summary_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Share weekly summary",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onOpenProfile,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Reminders and account",
-                                tint = MaterialTheme.colorScheme.primary
+                                modifier = Modifier.testTag("share_summary_button")
                             )
                         }
+                        LiquidGlassIconButton(
+                            icon = Icons.Rounded.AccountCircle,
+                            contentDescription = "Reminders and account",
+                            isDarkTheme = isDarkTheme,
+                            onClick = onOpenProfile,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -216,23 +212,35 @@ fun SummaryScreen(
                 }
             } else {
                 item(key = "rewards_showcase") {
-                    RewardShowcaseCard(rewardSummary = rewardSummary)
+                    RewardShowcaseCard(
+                        rewardSummary = rewardSummary,
+                        isDarkTheme = isDarkTheme
+                    )
                 }
 
                 item(key = "kpi_grid") {
-                    WeeklyKpiRow(uiState = uiState)
+                    WeeklyKpiRow(uiState = uiState, isDarkTheme = isDarkTheme)
                 }
 
                 item(key = "trend_chart") {
-                    WeeklyProductivityTrendCard(dailyPoints = uiState.dailyPoints)
+                    WeeklyProductivityTrendCard(
+                        dailyPoints = uiState.dailyPoints,
+                        isDarkTheme = isDarkTheme
+                    )
                 }
 
                 item(key = "category_donut") {
-                    CategoryBreakdownCard(items = uiState.categoryBreakdown)
+                    CategoryBreakdownCard(
+                        items = uiState.categoryBreakdown,
+                        isDarkTheme = isDarkTheme
+                    )
                 }
 
                 item(key = "priority_stats") {
-                    PriorityCompletionCard(stats = uiState.priorityStats)
+                    PriorityCompletionCard(
+                        stats = uiState.priorityStats,
+                        isDarkTheme = isDarkTheme
+                    )
                 }
             }
         }
@@ -240,7 +248,10 @@ fun SummaryScreen(
 }
 
 @Composable
-private fun WeeklyKpiRow(uiState: ProductivitySummaryUiState) {
+private fun WeeklyKpiRow(
+    uiState: ProductivitySummaryUiState,
+    isDarkTheme: Boolean
+) {
     val extendedColors = LocalDayFlowColors.current
     val totalDone = uiState.totalCompletedTasks + uiState.totalCompletedHabits
     val totalPlanned = uiState.totalScheduledTasks + uiState.totalPossibleHabits
@@ -261,6 +272,7 @@ private fun WeeklyKpiRow(uiState: ProductivitySummaryUiState) {
                 label = "Tasks Completed",
                 value = "${uiState.totalCompletedTasks}",
                 subtitle = "of ${uiState.totalScheduledTasks} scheduled",
+                isDarkTheme = isDarkTheme,
                 modifier = Modifier.weight(1f)
             )
             KpiStatCard(
@@ -269,6 +281,7 @@ private fun WeeklyKpiRow(uiState: ProductivitySummaryUiState) {
                 label = "Habit Check-Ins",
                 value = "${uiState.totalCompletedHabits}",
                 subtitle = "${uiState.bestActiveStreak}d best streak",
+                isDarkTheme = isDarkTheme,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -283,6 +296,7 @@ private fun WeeklyKpiRow(uiState: ProductivitySummaryUiState) {
                 label = "Weekly Rate",
                 value = "$overallRate%",
                 subtitle = "Peak: ${uiState.mostProductiveDayLabel}",
+                isDarkTheme = isDarkTheme,
                 modifier = Modifier.weight(1f)
             )
             KpiStatCard(
@@ -291,6 +305,7 @@ private fun WeeklyKpiRow(uiState: ProductivitySummaryUiState) {
                 label = "Focus Logged",
                 value = DateUtils.formatDuration(uiState.totalFocusMinutes),
                 subtitle = "Completed task blocks",
+                isDarkTheme = isDarkTheme,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -304,17 +319,23 @@ private fun KpiStatCard(
     label: String,
     value: String,
     subtitle: String,
+    isDarkTheme: Boolean,
     modifier: Modifier = Modifier
 ) {
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = iconTint.copy(alpha = 0.55f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(14.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -357,7 +378,10 @@ private fun KpiStatCard(
 }
 
 @Composable
-private fun WeeklyProductivityTrendCard(dailyPoints: List<DailyProductivityPoint>) {
+private fun WeeklyProductivityTrendCard(
+    dailyPoints: List<DailyProductivityPoint>,
+    isDarkTheme: Boolean
+) {
     var chartMode by remember { mutableStateOf(TrendChartMode.TREND_AREA) }
     var selectedDayIndex by remember(dailyPoints) {
         mutableIntStateOf((dailyPoints.size - 1).coerceAtLeast(0))
@@ -383,12 +407,17 @@ private fun WeeklyProductivityTrendCard(dailyPoints: List<DailyProductivityPoint
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(16.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -686,7 +715,10 @@ private fun LegendDotLabel(color: Color, label: String) {
 }
 
 @Composable
-private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
+private fun CategoryBreakdownCard(
+    items: List<CategoryBreakdownItem>,
+    isDarkTheme: Boolean
+) {
     val extendedColors = LocalDayFlowColors.current
     val totalCount = items.sumOf { it.completedCount }
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -694,12 +726,17 @@ private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(16.dp)
+        ) {
             Text(
                 text = "Completed by Category",
                 style = MaterialTheme.typography.titleMedium,
@@ -843,18 +880,26 @@ private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
 }
 
 @Composable
-private fun PriorityCompletionCard(stats: List<PriorityCompletionStat>) {
+private fun PriorityCompletionCard(
+    stats: List<PriorityCompletionStat>,
+    isDarkTheme: Boolean
+) {
     val extendedColors = LocalDayFlowColors.current
 
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .liquidOpticalSheen(isDarkTheme = isDarkTheme)
+                .padding(16.dp)
+        ) {
             Text(
                 text = "Priority Execution",
                 style = MaterialTheme.typography.titleMedium,

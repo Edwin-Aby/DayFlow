@@ -1,0 +1,6 @@
+name = "dayflow"
+main = "proxy/cloudflare-worker.js"
+compatibility_date = "2025-05-01"
+
+[observability]
+enabled = true

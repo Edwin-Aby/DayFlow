@@ -15,20 +15,28 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -45,8 +53,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -66,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -88,10 +95,14 @@ import com.example.model.TaskPriority
 import com.example.model.ThemeMode
 import com.example.notifications.DayFlowNotificationManager
 import com.example.notifications.TaskReminderScheduler
+import com.example.ui.components.AmbientLiquidBackdrop
 import com.example.ui.components.HabitEditorSheet
+import com.example.ui.components.LiquidLensFloatingNavBar
+import com.example.ui.components.LiquidNavItem
 import com.example.ui.components.ProfileAndNotificationsSheet
 import com.example.ui.components.RewardCelebrationOverlay
 import com.example.ui.components.TaskEditorSheet
+import com.example.ui.components.bounceScale
 import com.example.ui.screens.AiCoachScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FocusScreen
@@ -367,106 +378,78 @@ private fun DayFlowMainScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val navItems = listOf(
+        LiquidNavItem(
+            label = stringResource(R.string.tab_schedule),
+            selectedIcon = Icons.Rounded.CalendarToday,
+            unselectedIcon = Icons.Outlined.CalendarToday,
+            testTag = "nav_schedule"
+        ),
+        LiquidNavItem(
+            label = stringResource(R.string.tab_focus),
+            selectedIcon = Icons.Rounded.Timer,
+            unselectedIcon = Icons.Outlined.Timer,
+            testTag = "nav_focus"
+        ),
+        LiquidNavItem(
+            label = stringResource(R.string.tab_habits),
+            selectedIcon = Icons.Rounded.LocalFireDepartment,
+            unselectedIcon = Icons.Outlined.LocalFireDepartment,
+            testTag = "nav_habits"
+        ),
+        LiquidNavItem(
+            label = stringResource(R.string.tab_summary),
+            selectedIcon = Icons.Rounded.BarChart,
+            unselectedIcon = Icons.Outlined.BarChart,
+            testTag = "nav_summary"
+        ),
+        LiquidNavItem(
+            label = stringResource(R.string.tab_coach),
+            selectedIcon = Icons.Rounded.VoiceChat,
+            unselectedIcon = Icons.Outlined.VoiceChat,
+            testTag = "nav_coach"
+        )
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        AmbientLiquidBackdrop(isDarkTheme = isDarkTheme)
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
             Scaffold(
-                contentWindowInsets = WindowInsets.navigationBars,
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!useRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            windowInsets = WindowInsets.navigationBars
-                        ) {
-                            NavigationBarItem(
-                                selected = selectedTab == DayFlowTab.SCHEDULE,
-                                onClick = { selectTab(DayFlowTab.SCHEDULE) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.SCHEDULE) {
-                                            Icons.Rounded.CalendarToday
-                                        } else {
-                                            Icons.Outlined.CalendarToday
-                                        },
-                                        contentDescription = stringResource(R.string.tab_schedule)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_schedule)) },
-                                modifier = Modifier.testTag("nav_schedule")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == DayFlowTab.FOCUS,
-                                onClick = { selectTab(DayFlowTab.FOCUS) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.FOCUS) {
-                                            Icons.Rounded.Timer
-                                        } else {
-                                            Icons.Outlined.Timer
-                                        },
-                                        contentDescription = stringResource(R.string.tab_focus)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_focus)) },
-                                modifier = Modifier.testTag("nav_focus")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == DayFlowTab.HABITS,
-                                onClick = { selectTab(DayFlowTab.HABITS) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.HABITS) {
-                                            Icons.Rounded.LocalFireDepartment
-                                        } else {
-                                            Icons.Outlined.LocalFireDepartment
-                                        },
-                                        contentDescription = stringResource(R.string.tab_habits)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_habits)) },
-                                modifier = Modifier.testTag("nav_habits")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == DayFlowTab.SUMMARY,
-                                onClick = { selectTab(DayFlowTab.SUMMARY) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
-                                            Icons.Rounded.BarChart
-                                        } else {
-                                            Icons.Outlined.BarChart
-                                        },
-                                        contentDescription = stringResource(R.string.tab_summary)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_summary)) },
-                                modifier = Modifier.testTag("nav_summary")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == DayFlowTab.COACH,
-                                onClick = { selectTab(DayFlowTab.COACH) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.COACH) {
-                                            Icons.Rounded.VoiceChat
-                                        } else {
-                                            Icons.Outlined.VoiceChat
-                                        },
-                                        contentDescription = stringResource(R.string.tab_coach)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_coach)) },
-                                modifier = Modifier.testTag("nav_coach")
-                            )
-                        }
+                        LiquidLensFloatingNavBar(
+                            items = navItems,
+                            selectedIndex = selectedTab.ordinal,
+                            isDarkTheme = isDarkTheme,
+                            onSelect = { idx -> selectTab(DayFlowTab.entries[idx]) }
+                        )
                     }
                 },
                 floatingActionButton = {
-                    if (selectedTab == DayFlowTab.SCHEDULE || selectedTab == DayFlowTab.HABITS) {
+                    AnimatedVisibility(
+                        visible = selectedTab == DayFlowTab.SCHEDULE || selectedTab == DayFlowTab.HABITS,
+                        enter = scaleIn(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ) + fadeIn(tween(180)),
+                        exit = scaleOut(tween(140)) + fadeOut(tween(140))
+                    ) {
+                        val fabInteraction = remember { MutableInteractionSource() }
                         FloatingActionButton(
                             onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (selectedTab == DayFlowTab.SCHEDULE) {
                                     editingTask = null
                                     prefilledStartMinute = null
@@ -476,9 +459,13 @@ private fun DayFlowMainScreen(
                                     showHabitEditor = true
                                 }
                             },
+                            interactionSource = fabInteraction,
+                            shape = RoundedCornerShape(18.dp),
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("fab_add")
+                            modifier = Modifier
+                                .bounceScale(fabInteraction, pressedScale = 0.90f)
+                                .testTag("fab_add")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
