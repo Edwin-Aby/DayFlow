@@ -20,7 +20,7 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    buildConfigField("String", "https://dayflow.u2509027.workers.dev/", "\"\"")
+    buildConfigField("String", "DEFAULT_COACH_PROXY_URL", "\"https://dayflow.u2509027.workers.dev\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
