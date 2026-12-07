@@ -37,7 +37,7 @@
   - **Recovery Key** (`DF-XXXX-XXXX-XXXX` personal key with optional inline password reset)
   - **Device Lock Unlock** (Android `KeyguardManager` biometric/pattern/screen-PIN verification, opt-in per account)
 - **Brute-Force Lockout Protection**: Automatic 30-second cooldown after 5 consecutive failed sign-in attempts.
-- **Authorized Workspace Isolation**: `ScheduleRepository` verifies that every read and mutation matches the active authenticated `LocalUserSession.userId`.
+- **Authorized Workspace Isolation & Backup Hardening**: `ScheduleRepository` verifies that every read and mutation matches the active authenticated `LocalUserSession.userId`, while `android:allowBackup="false"` and explicit `backup_rules.xml` / `data_extraction_rules.xml` exclusions keep hashed credentials and Room data on-device.
 
 ### 4. Local Task Reminder Notifications
 - **On-Device Alarm Scheduling**: Uses `AlarmManager` (`setExactAndAllowWhileIdle` with `setAndAllowWhileIdle` fallback) and `TaskReminderReceiver`.
@@ -51,8 +51,10 @@
 ### 6. Weekly Productivity Summary & Multi-Turn Gemini AI Coach
 - **Native Compose Canvas Trend Charts**: Toggle between **Trend Area/Line** and **Stacked Bars** views over the past 7 days with tap-to-inspect daily tooltips and a shareable report export.
 - **Context-Aware Streaming Gemini Coach**: Powered by **Firebase AI Logic** (`Firebase.ai`) and authenticated for all users via **Firebase App Check** (`RecaptchaAppCheckProviderFactory` in release builds — no manual API key required):
-  - **Schedule Coach**, **Deep Strategist**, & **Workflow Architect** (`gemini-3.8-flash`)
-  - **Quick Sprint** (`gemini-3.5-flash-lite`)
+  - **Schedule Coach** & **Workflow Architect** (`gemini-4-hydrogen`, `ThinkingLevel.LOW`, automatic `gemini-3.5-flash-lite` failover)
+  - **Deep Strategist** (`gemini-3.8-flash`, `ThinkingLevel.LOW`, automatic `gemini-3.5-flash-lite` failover)
+  - **Quick Sprint** (`gemini-3.5-flash-lite`, `ThinkingLevel.MINIMAL`)
+  - *(Note: All Schedule, Focus Sanctuary, Habit Streaks, Flow Rewards, Analytics, and Local Auth features operate 100% offline/on-device without AI billing. Live Gemini Coach requires the linked Firebase project to have free-tier or billed Gemini AI Logic enabled.)*
 
 ### 7. Focus-Oriented Theme & Material 3 Dynamic Color
 - **Everywhere Light / Dark Switcher**: Toggle Light/Dark mode from the login screen, every tab header, or **Preferences & Security** (`System`, `Light`, `Dark`), plus an optional **Material 3 Dynamic Color** switch on Android 12+.
@@ -98,14 +100,14 @@ app/src/main/java/com/example/
 ├── util/
 │   └── DateUtils.kt                     # Date math, free-slot finder, alarm triggers & streak engine
 └── viewmodel/
-    ├── AiCoachViewModel.kt              # Streaming Gemini chat (`gemini-3.8-flash` / `gemini-3.5-flash-lite`)
+    ├── AiCoachViewModel.kt              # Streaming Gemini chat (`gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-3.5-flash-lite`)
     ├── ScheduleViewModel.kt             # Focus Mode timer/goals, Habits, Weekly Summary & Rewards
     └── TaskViewModel.kt                 # Task list StateFlow, CRUD, Undo Delete & Overdue bulk reschedule
 ```
 
 ---
 
-## Building & Testing
+## Building, Testing & GitHub APK Release
 
 - **Compile Debug & Release Kotlin**:
   ```bash
@@ -113,6 +115,12 @@ app/src/main/java/com/example/
   ```
 - **Run Pure-JVM Unit Test Suite**:
   ```bash
-  gradle :app:testDebugUnitTest --tests "com.example.DateUtilsTest" --tests "com.example.ProductivitySummaryTest" --tests "com.example.RewardAndSearchTest" --tests "com.example.PasswordHasherTest" --tests "com.example.TaskViewModelTest"
+  gradle :app:testDebugUnitTest \
+    --tests "com.example.DateUtilsTest" \
+    --tests "com.example.ProductivitySummaryTest" \
+    --tests "com.example.RewardAndSearchTest" \
+    --tests "com.example.PasswordHasherTest" \
+    --tests "com.example.TaskViewModelTest" \
+    --tests "com.example.AiCoachErrorHandlingTest"
   ```
-- **Release APK Export**: Use the AI Studio settings menu to generate and download the release APK/AAB. AI features authenticate automatically via Firebase App Check without requiring users to supply or embed a `GEMINI_API_KEY`.
+- **Automated GitHub Releases APK Workflow**: `.github/workflows/android-release.yml` automatically runs unit tests, builds the APK, and attaches it to a GitHub Release whenever pushed to `main`/`master` or a `v*` tag (use **Settings -> Push to GitHub** in AI Studio, or export an APK/AAB directly from the settings menu). AI features authenticate automatically via Firebase App Check without requiring users to supply or embed a `GEMINI_API_KEY`.
