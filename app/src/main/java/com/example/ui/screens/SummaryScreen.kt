@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -366,9 +368,13 @@ private fun WeeklyProductivityTrendCard(dailyPoints: List<DailyProductivityPoint
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val surfaceBg = MaterialTheme.colorScheme.surface
 
+    var chartRevealed by remember(dailyPoints, chartMode) { mutableStateOf(false) }
+    LaunchedEffect(dailyPoints, chartMode) {
+        chartRevealed = true
+    }
     val animationFraction by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        targetValue = if (chartRevealed) 1f else 0f,
+        animationSpec = tween(durationMillis = 550),
         label = "trendChartAnim"
     )
 
@@ -719,6 +725,15 @@ private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Donut Chart
+                    var donutRevealed by remember(items) { mutableStateOf(false) }
+                    LaunchedEffect(items) {
+                        donutRevealed = true
+                    }
+                    val donutSweepMultiplier by animateFloatAsState(
+                        targetValue = if (donutRevealed) 1f else 0f,
+                        animationSpec = tween(durationMillis = 580),
+                        label = "categoryDonutSweep"
+                    )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.size(104.dp)
@@ -739,11 +754,11 @@ private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
                             )
                             var startAngle = -90f
                             segmentPairs.forEach { (fraction, segColor) ->
-                                val sweep = (fraction * 360f).coerceAtLeast(2f)
+                                val sweep = (fraction * 360f * donutSweepMultiplier).coerceAtLeast(1.5f)
                                 drawArc(
                                     color = segColor,
                                     startAngle = startAngle,
-                                    sweepAngle = (sweep - 3f).coerceAtLeast(1f),
+                                    sweepAngle = (sweep - 2.5f).coerceAtLeast(0.8f),
                                     useCenter = false,
                                     topLeft = topLeft,
                                     size = Size(diameter, diameter),
@@ -804,8 +819,13 @@ private fun CategoryBreakdownCard(items: List<CategoryBreakdownItem>) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val animatedCatRatio by animateFloatAsState(
+                                    targetValue = item.fraction.coerceIn(0f, 1f),
+                                    animationSpec = spring(stiffness = Spring.StiffnessLow),
+                                    label = "catBarAnim_${item.category.name}"
+                                )
                                 LinearProgressIndicator(
-                                    progress = { item.fraction },
+                                    progress = { animatedCatRatio },
                                     color = color,
                                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
@@ -872,8 +892,13 @@ private fun PriorityCompletionCard(stats: List<PriorityCompletionStat>) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        val animatedPriorityRatio by animateFloatAsState(
+                            targetValue = ratio.coerceIn(0f, 1f),
+                            animationSpec = spring(stiffness = Spring.StiffnessLow),
+                            label = "priorityBarAnim_${stat.priority.name}"
+                        )
                         LinearProgressIndicator(
-                            progress = { ratio },
+                            progress = { animatedPriorityRatio },
                             color = pColor,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier

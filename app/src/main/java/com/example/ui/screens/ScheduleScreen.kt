@@ -1,11 +1,24 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,10 +90,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +106,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -235,13 +256,27 @@ fun ScheduleScreen(
             }
 
             item(key = "summary_card") {
-                DayMomentumCard(
-                    allDayCount = uiState.allDayTaskCount,
-                    completedCount = uiState.completedDayTaskCount,
-                    nextReminderTask = uiState.nextReminderTask,
-                    nextFreeSlot = uiState.nextFreeSlot,
-                    onBookFreeSlot = onBookFreeSlot
-                )
+                AnimatedContent(
+                    targetState = uiState.selectedDateKey,
+                    transitionSpec = {
+                        val forward = targetState >= initialState
+                        val enterOffset = { w: Int -> if (forward) w / 10 else -w / 10 }
+                        val exitOffset = { w: Int -> if (forward) -w / 14 else w / 14 }
+                        (slideInHorizontally(animationSpec = tween(220), initialOffsetX = enterOffset) +
+                            fadeIn(animationSpec = tween(220))) togetherWith
+                            (slideOutHorizontally(animationSpec = tween(160), targetOffsetX = exitOffset) +
+                                fadeOut(animationSpec = tween(150)))
+                    },
+                    label = "dayMomentumSlide"
+                ) { _ ->
+                    DayMomentumCard(
+                        allDayCount = uiState.allDayTaskCount,
+                        completedCount = uiState.completedDayTaskCount,
+                        nextReminderTask = uiState.nextReminderTask,
+                        nextFreeSlot = uiState.nextFreeSlot,
+                        onBookFreeSlot = onBookFreeSlot
+                    )
+                }
             }
 
             item(key = "search_bar") {
@@ -312,25 +347,110 @@ fun ScheduleScreen(
                     items = uiState.dayTasks,
                     key = { _, task -> task.id }
                 ) { index, task ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val haptic = LocalHapticFeedback.current
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { value ->
+                            when (value) {
+                                SwipeToDismissBoxValue.StartToEnd -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleTask(task)
+                                    false
+                                }
+                                SwipeToDismissBoxValue.EndToStart -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRescheduleToTomorrow(task)
+                                    false
+                                }
+                                SwipeToDismissBoxValue.Settled -> false
+                            }
+                        }
+                    )
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(200),
+                            fadeOutSpec = tween(160),
+                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        )
+                    ) {
                         if (isViewingToday && index == firstUpcomingIndex) {
                             NowTimelineMarker(nowMinute = nowMinute)
                         }
-                        TaskTimelineRow(
-                            task = task,
-                            todayKey = todayKey,
-                            showDateBadge = uiState.isGlobalSearchActive,
-                            isPastDate = task.dateKey < todayKey,
-                            isFocused = focusTimerState?.taskId == task.id,
-                            isLast = index == uiState.dayTasks.lastIndex,
-                            onToggleComplete = { onToggleTask(task) },
-                            onStartFocus = { onStartFocus(task) },
-                            onDuplicate = { onDuplicateTask(task) },
-                            onTagClick = { tag -> onSearchQueryChange("#$tag") },
-                            onRescheduleToToday = { onRescheduleToToday(task) },
-                            onRescheduleToTomorrow = { onRescheduleToTomorrow(task) },
-                            onClick = { onEditTask(task) }
-                        )
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            backgroundContent = {
+                                val direction = dismissState.dismissDirection
+                                val bgColor = when (direction) {
+                                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.tertiaryContainer
+                                    SwipeToDismissBoxValue.Settled -> Color.Transparent
+                                }
+                                val fgColor = when (direction) {
+                                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(bgColor)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = if (direction == SwipeToDismissBoxValue.EndToStart) {
+                                        Alignment.CenterEnd
+                                    } else {
+                                        Alignment.CenterStart
+                                    }
+                                ) {
+                                    if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = fgColor
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (task.completed) "Reopen" else "Complete",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = fgColor
+                                            )
+                                        }
+                                    } else if (direction == SwipeToDismissBoxValue.EndToStart) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "Tomorrow (+1d)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = fgColor
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.EventRepeat,
+                                                contentDescription = null,
+                                                tint = fgColor
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            TaskTimelineRow(
+                                task = task,
+                                todayKey = todayKey,
+                                showDateBadge = uiState.isGlobalSearchActive,
+                                isPastDate = task.dateKey < todayKey,
+                                isFocused = focusTimerState?.taskId == task.id,
+                                isLast = index == uiState.dayTasks.lastIndex,
+                                onToggleComplete = { onToggleTask(task) },
+                                onStartFocus = { onStartFocus(task) },
+                                onDuplicate = { onDuplicateTask(task) },
+                                onTagClick = { tag -> onSearchQueryChange("#$tag") },
+                                onRescheduleToToday = { onRescheduleToToday(task) },
+                                onRescheduleToTomorrow = { onRescheduleToTomorrow(task) },
+                                onClick = { onEditTask(task) }
+                            )
+                        }
                     }
                 }
             }
@@ -411,13 +531,27 @@ private fun ScheduleTopHeader(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = DateUtils.formatHeaderDate(selectedDateKey, todayKey),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                AnimatedContent(
+                    targetState = selectedDateKey,
+                    transitionSpec = {
+                        val forward = targetState >= initialState
+                        val enterSlide = { fullWidth: Int -> if (forward) fullWidth / 10 else -fullWidth / 10 }
+                        val exitSlide = { fullWidth: Int -> if (forward) -fullWidth / 12 else fullWidth / 12 }
+                        (slideInHorizontally(animationSpec = tween(210), initialOffsetX = enterSlide) +
+                            fadeIn(animationSpec = tween(210))) togetherWith
+                            (slideOutHorizontally(animationSpec = tween(150), targetOffsetX = exitSlide) +
+                                fadeOut(animationSpec = tween(150)))
+                    },
+                    label = "headerDateTransition"
+                ) { animatedDateKey ->
+                    Text(
+                        text = DateUtils.formatHeaderDate(animatedDateKey, todayKey),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -722,6 +856,27 @@ private fun ActiveFocusTimerCard(
 
 @Composable
 private fun NowTimelineMarker(nowMinute: Int) {
+    val infiniteTransition = rememberInfiniteTransition(label = "nowBeacon")
+    val beaconAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "nowBeaconAlpha"
+    )
+    val haloScale by infiniteTransition.animateFloat(
+        initialValue = 0.75f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "nowBeaconScale"
+    )
+    val beaconColor = MaterialTheme.colorScheme.secondary
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -729,19 +884,39 @@ private fun NowTimelineMarker(nowMinute: Int) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.secondary,
+            color = beaconColor,
             shape = RoundedCornerShape(50.dp)
         ) {
-            Text(
-                text = "NOW ${DateUtils.formatMinutesShort24(nowMinute)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(10.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = (1.1f - beaconAlpha).coerceIn(0.15f, 0.55f)),
+                            radius = (size.minDimension / 2f) * haloScale
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = beaconAlpha),
+                            radius = size.minDimension * 0.28f
+                        )
+                    }
+                }
+                Text(
+                    text = "NOW · ${DateUtils.formatMinutesShort24(nowMinute)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondary
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+            color = beaconColor.copy(alpha = 0.6f),
             thickness = 1.5.dp,
             modifier = Modifier.weight(1f)
         )
@@ -920,6 +1095,19 @@ private fun DayMomentumCard(
 ) {
     val extendedColors = LocalDayFlowColors.current
     val progress = if (allDayCount > 0) completedCount.toFloat() / allDayCount else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "momentumProgress"
+    )
+    val hourOfDay = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val heroAccent = when {
+        hourOfDay < 12 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        hourOfDay < 17 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+        else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.44f)
+    }
+    val ringColor = MaterialTheme.colorScheme.primary
+    val ringTrack = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -935,7 +1123,7 @@ private fun DayMomentumCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            heroAccent,
                             MaterialTheme.colorScheme.surfaceContainerLow
                         )
                     )
@@ -978,13 +1166,36 @@ private fun DayMomentumCard(
                         }
                     }
                     if (allDayCount > 0) {
-                        Text(
-                            text = "${(progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily
-                            ),
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(56.dp)
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val stroke = 5.dp.toPx()
+                                drawArc(
+                                    color = ringTrack,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                )
+                                drawArc(
+                                    color = ringColor,
+                                    startAngle = -90f,
+                                    sweepAngle = animatedProgress * 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                )
+                            }
+                            Text(
+                                text = "${(progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 

@@ -1,6 +1,6 @@
-# DayFlow — Focus-First Daily Planner, Focus Sanctuary, Habit Streaks & AI Coach
+# DayFlow — Focus-First Daily Planner, Focus Sanctuary, Habit Streaks & Free Qwen AI Coach
 
-> **Shape your day with clarity.** DayFlow is a Material Design 3 Android productivity app built with **Kotlin** and **Jetpack Compose** that blends chronological time-blocking (`TaskViewModel`), a dedicated **Focus Sanctuary** (`FocusScreen`) with Pomodoro presets and box breathing, global `#tag` search, local alarm reminders, recurring habit streaks, gamified Flow Points & celebrations, weekly analytics, and a multi-turn Gemini AI Coach.
+> **Shape your day with clarity.** DayFlow is a Material Design 3 Android productivity app built with **Kotlin** and **Jetpack Compose** that blends animated chronological time-blocking (`TaskViewModel`), a dedicated **Focus Sanctuary** (`FocusScreen`) with Zen Mode and box breathing, global `#tag` search, local alarm reminders, recurring habit streaks, gamified Flow Points & celebrations, animated weekly analytics, and a **Free Streaming Qwen AI Coach** (Cloudflare Worker proxy + optional personal BYOK key).
 
 ---
 
@@ -18,17 +18,18 @@
 
 ## Feature Highlights
 
-### 1. Time-Blocked Daily Schedule & `TaskViewModel`
+### 1. Living Time-Blocked Daily Schedule & `TaskViewModel`
 - **Dedicated `TaskViewModel`**: Manages reactive `StateFlow` task lists, completions, inline edits, duplicates, deferred moves, **Undo Delete** snackbar restoration, and one-tap **Move Overdue Tasks to Today** catch-up.
-- **Interactive 7-Day Strip & Calendar Picker**: Swipe across days, jump back to **Today** in one tap, or open the Material 3 `DatePickerDialog` for any past/future date.
+- **Swipe Gestures & Animated Timeline**: Swipe right on any task card to **Complete / Reopen**, swipe left to **Defer to Tomorrow (+1d)**, and watch items reorder smoothly with a pulsing live **NOW** timeline beacon and time-of-day gradient hero ring.
+- **Interactive 7-Day Strip & Calendar Picker**: Animated date slide transitions, one-tap jump back to **Today**, or Material 3 `DatePickerDialog` for any date.
 - **Global Search Bar & Multi-Filter Engine**: Search across **All Dates** or **This Day** by task title, notes, category, priority, or `#tag`, combined with **Category** and **Priority** filters.
-- **Smart Free-Slot Finder & Recent To-Do History**: Automatically detects your next open 30+ minute gap with a one-tap **Book** shortcut, and keeps a collapsible **Recent To-Do History** card below the timeline.
+- **Smart Free-Slot Finder & Recent To-Do History**: Detects your next open 30+ minute gap with a one-tap **Book** shortcut and maintains a collapsible **Recent To-Do History** card.
 
-### 2. Dedicated Focus Mode Tab (`FocusScreen`)
-- **Interactive Countdown Dial**: Animated Canvas ring around a crisp `JetBrains Mono` countdown timer.
+### 2. Atmospheric Focus Sanctuary (`FocusScreen`)
+- **Breathing Countdown Dial & Rolling Digits**: Animated Canvas progress ring with a soft pulsing radial glow while active and rolling vertical `MM:SS` digit transitions.
+- **Zen Mode Toggle**: Collapse secondary dashboard cards cleanly during active sessions so only the dial, intention banner, and timer controls stay on screen.
 - **Presets & Custom Durations**: Choose **Sprint (15m)**, **Pomodoro (25m)**, **Deep Work (50m)**, **Reset Break (5m)**, or slide to any custom duration (5–90m).
-- **Task Queue Binding & Session Intention**: Link any pending task from Today's Focus Queue, set a focus intention, toggle optional completion chime audio, and track today's sessions toward an adjustable daily focus goal (`60m`, `90m`, `120m`).
-- **4-4-4 Box Breathing Reset**: Built-in animated breathing coach (`Inhale 4s` → `Hold 4s` → `Exhale 4s`) to reset focus between blocks.
+- **Task Queue Binding & 4-4-4 Box Breathing Reset**: Link any pending task from Today's Focus Queue, set a session intention, toggle optional completion chime audio, and track sessions against an adjustable daily focus goal (`60m`, `90m`, `120m`).
 
 ### 3. Security, Authentication & Workspace Authorization
 - **4 Sign-In Methods**:
@@ -37,7 +38,7 @@
   - **Recovery Key** (`DF-XXXX-XXXX-XXXX` personal key with optional inline password reset)
   - **Device Lock Unlock** (Android `KeyguardManager` biometric/pattern/screen-PIN verification, opt-in per account)
 - **Brute-Force Lockout Protection**: Automatic 30-second cooldown after 5 consecutive failed sign-in attempts.
-- **Authorized Workspace Isolation & Backup Hardening**: `ScheduleRepository` verifies that every read and mutation matches the active authenticated `LocalUserSession.userId`, while `android:allowBackup="false"` and explicit `backup_rules.xml` / `data_extraction_rules.xml` exclusions keep hashed credentials and Room data on-device.
+- **Authorized Workspace Isolation & Backup Hardening**: `ScheduleRepository` verifies that every read and mutation matches the active authenticated `LocalUserSession.userId`, while `android:allowBackup="false"` and explicit `backup_rules.xml` / `data_extraction_rules.xml` exclusions keep credentials, Room data, and personal AI keys on-device.
 
 ### 4. Local Task Reminder Notifications
 - **On-Device Alarm Scheduling**: Uses `AlarmManager` (`setExactAndAllowWhileIdle` with `setAndAllowWhileIdle` fallback) and `TaskReminderReceiver`.
@@ -45,29 +46,44 @@
 - **Android 13+ Runtime Permission Flow**: Smooth `POST_NOTIFICATIONS` prompt plus a **Send Test Reminder** action in Preferences.
 
 ### 5. Recurring Daily Habits & Flow Rewards
-- **7-Day Habit Matrix & Streaks**: Filter by `Morning`, `Afternoon`, `Evening`, or `Anytime`, toggle check-ins across the last 7 days, and track current & best streaks.
-- **Flow Points & Overachievement Bonuses**: Priority-weighted task points + `+50 pts` **Daily Sweep** bonus + `+15 pts/task` **Momentum Surge** bonus when exceeding 3 tasks in a day, 6 progression levels, 8 unlockable badges, and animated confetti overlays.
+- **7-Day Habit Matrix & Streaks**: Filter by `Morning`, `Afternoon`, `Evening`, or `Anytime`, toggle check-ins with tactile spring pops, animated reordering, and pulsing active streak flames.
+- **Flow Points & Overachievement Bonuses**: Rolling Flow Points counter, priority-weighted task points, `+50 pts` **Daily Sweep** bonus, `+15 pts/task` **Momentum Surge** bonus when exceeding 3 tasks in a day, 6 progression levels, 8 unlockable badges, and animated confetti overlays.
 
-### 6. Weekly Productivity Summary & Multi-Turn Gemini AI Coach
-- **Native Compose Canvas Trend Charts**: Toggle between **Trend Area/Line** and **Stacked Bars** views over the past 7 days with tap-to-inspect daily tooltips and a shareable report export.
-- **Context-Aware Streaming Gemini Coach**: Powered by **Firebase AI Logic** (`Firebase.ai`) and authenticated for all users via **Firebase App Check** (`RecaptchaAppCheckProviderFactory` in release builds — no manual API key required):
-  - **Schedule Coach** & **Workflow Architect** (`gemini-4-hydrogen`, `ThinkingLevel.LOW`, automatic `gemini-3.5-flash-lite` failover)
-  - **Deep Strategist** (`gemini-3.8-flash`, `ThinkingLevel.LOW`, automatic `gemini-3.5-flash-lite` failover)
-  - **Quick Sprint** (`gemini-3.5-flash-lite`, `ThinkingLevel.MINIMAL`)
-  - *(Note: All Schedule, Focus Sanctuary, Habit Streaks, Flow Rewards, Analytics, and Local Auth features operate 100% offline/on-device without AI billing. Live Gemini Coach requires the linked Firebase project to have free-tier or billed Gemini AI Logic enabled.)*
+### 6. Animated Productivity Summary & Free Qwen AI Coach
+- **Native Compose Canvas Analytics**: Sweep-animated **Trend Area/Line** and **Stacked Bars** charts, animated category donut chart, and shareable text summary export.
+- **Streaming Qwen AI Coach (`QwenStreamClient`)**: Zero-lock-in OkHttp SSE streaming client supporting:
+  1. **Free Public Proxy Mode** (recommended for GitHub APK releases): Deploy the bundled [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js) once on Cloudflare Workers (free tier) with your server-side `AI_API_KEY` secret and set `DEFAULT_COACH_PROXY_URL` in `app/build.gradle.kts` (or paste it in **Preferences & Security -> AI Coach Connection**).
+  2. **Optional Personal API Key (BYOK)**: Power users can paste their own key in **Preferences & Security** for **Qwen (Alibaba Cloud DashScope Intl)**, **OpenRouter (`:free` Qwen models)**, or **Groq**. Keys stay strictly on-device (`dayflow_coach_prefs.xml` excluded from cloud backup).
+- **One-Tap Schedule Application**: When the Coach proposes time blocks (e.g. `- [25m] Draft design spec`), tap the generated **Apply** chip directly on the chat bubble to insert it into your next open slot on today's schedule.
+- **4 Coach Personas**: **Schedule Coach** (`qwen-plus`), **Quick Sprint** (`qwen-turbo`), **Deep Strategist** (`qwen-max`), and **Workflow Architect** (`qwen-plus`).
 
-### 7. Focus-Oriented Theme & Material 3 Dynamic Color
-- **Everywhere Light / Dark Switcher**: Toggle Light/Dark mode from the login screen, every tab header, or **Preferences & Security** (`System`, `Light`, `Dark`), plus an optional **Material 3 Dynamic Color** switch on Android 12+.
+---
+
+## Deploying the Free AI Coach Proxy (Cloudflare Workers — ~2 Minutes)
+
+So anyone who downloads your GitHub release APK gets the AI Coach immediately with **zero user setup** and **zero exposed keys** in your repository:
+
+1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com) -> **Workers & Pages** -> **Create Worker**.
+2. Paste the contents of [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js) and deploy.
+3. Under the Worker's **Settings -> Variables and Secrets**, add an encrypted **Secret**:
+   - Name: `AI_API_KEY`
+   - Value: Your Alibaba Model Studio (DashScope Intl), OpenRouter, or Groq key
+   - *(Optional)* Set `UPSTREAM_URL` (defaults to Alibaba DashScope Intl) and `DEFAULT_MODEL` (defaults to `qwen-plus`).
+4. Paste your Worker URL (`https://dayflow-coach.<your-subdomain>.workers.dev`) into `DEFAULT_COACH_PROXY_URL` in `app/build.gradle.kts` before building/releasing, **or** paste it anytime inside **Preferences & Security -> AI Coach Connection** in the app.
 
 ---
 
 ## Architecture & Project Structure
 
 ```text
+proxy/
+└── cloudflare-worker.js                 # Zero-key-in-APK streaming proxy with per-IP rate limiting
+
 app/src/main/java/com/example/
-├── MainActivity.kt                      # App Check init, dynamic theming, 5-tab scaffold & Undo Snackbar
+├── MainActivity.kt                      # Directional tab transitions, haptic feedback, 5-tab scaffold & Undo Snackbar
 ├── ai/
-│   └── AppCheckInit.kt                  # Debug/Release Firebase App Check configuration
+│   ├── CoachConfigStore.kt              # Proxy URL + BYOK provider presets (Qwen, OpenRouter, Groq)
+│   └── QwenStreamClient.kt              # OkHttp SSE streaming & HTTP error formatting
 ├── auth/
 │   ├── LocalAuthManager.kt              # Password, Quick PIN, Recovery Key, Device Lock & lockout protection
 │   └── PasswordHasher.kt                # PBKDF2WithHmacSHA256 hashing & CSPRNG recovery key generator
@@ -84,15 +100,15 @@ app/src/main/java/com/example/
 │   └── TaskReminderScheduler.kt         # AlarmManager exact/fallback scheduling
 ├── ui/
 │   ├── components/
-│   │   ├── EditorSheets.kt              # TaskEditorSheet, HabitEditorSheet & Preferences & Security sheet
-│   │   └── RewardCelebration.kt         # Animated confetti overlay, FlowPointsPill & badge showcase
+│   │   ├── EditorSheets.kt              # TaskEditorSheet, HabitEditorSheet & Preferences + AI Coach Connection sheet
+│   │   └── RewardCelebration.kt         # Animated confetti overlay, rolling FlowPointsPill & badge showcase
 │   ├── screens/
-│   │   ├── AiCoachScreen.kt             # Streaming Gemini Coach chat with role/model selector
+│   │   ├── AiCoachScreen.kt             # Streaming Qwen Coach chat, pulsing dots & one-tap task apply chips
 │   │   ├── AuthScreen.kt                # 4-method Sign In, Create Account & one-time Recovery Key dialog
-│   │   ├── FocusScreen.kt               # Focus Sanctuary: Pomodoro dial, task queue & 4-4-4 box breathing
-│   │   ├── HabitsScreen.kt              # Daily habits, streak milestones & 7-day dot matrix
-│   │   ├── ScheduleScreen.kt            # Global search, overdue catch-up banner, timeline & history
-│   │   └── SummaryScreen.kt             # Rewards showcase, 7-day Canvas charts & shareable report
+│   │   ├── FocusScreen.kt               # Focus Sanctuary: breathing dial halo, Zen Mode & box breathing
+│   │   ├── HabitsScreen.kt              # Daily habits, pulsing streak flames & spring 7-day dot matrix
+│   │   ├── ScheduleScreen.kt            # Swipe-to-complete/defer, pulsing Now beacon, search & history
+│   │   └── SummaryScreen.kt             # Rewards showcase, sweep-animated Canvas charts & shareable report
 │   └── theme/
 │       ├── Color.kt                     # Focus Indigo & Calm Sage Light/Dark semantic tokens
 │       ├── Theme.kt                     # DayFlowTheme with M3 dynamicColor + extended colors
@@ -100,7 +116,7 @@ app/src/main/java/com/example/
 ├── util/
 │   └── DateUtils.kt                     # Date math, free-slot finder, alarm triggers & streak engine
 └── viewmodel/
-    ├── AiCoachViewModel.kt              # Streaming Gemini chat (`gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-3.5-flash-lite`)
+    ├── AiCoachViewModel.kt              # Streaming Qwen/BYOK chat & action-item parser
     ├── ScheduleViewModel.kt             # Focus Mode timer/goals, Habits, Weekly Summary & Rewards
     └── TaskViewModel.kt                 # Task list StateFlow, CRUD, Undo Delete & Overdue bulk reschedule
 ```
@@ -123,4 +139,4 @@ app/src/main/java/com/example/
     --tests "com.example.TaskViewModelTest" \
     --tests "com.example.AiCoachErrorHandlingTest"
   ```
-- **Automated GitHub Releases APK Workflow**: `.github/workflows/android-release.yml` automatically runs unit tests, builds the APK, and attaches it to a GitHub Release whenever pushed to `main`/`master` or a `v*` tag (use **Settings -> Push to GitHub** in AI Studio, or export an APK/AAB directly from the settings menu). AI features authenticate automatically via Firebase App Check without requiring users to supply or embed a `GEMINI_API_KEY`.
+- **Automated GitHub Releases APK Workflow**: `.github/workflows/android-release.yml` automatically runs unit tests, builds the APK, and attaches it to a GitHub Release whenever pushed to `main`/`master` or a `v*` tag.

@@ -1,11 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -262,6 +269,16 @@ fun FlowPointsPill(
         animationSpec = tween(durationMillis = 550),
         label = "flowPointsCounter"
     )
+    val shimmerTransition = rememberInfiniteTransition(label = "flowStarShimmer")
+    val starScale by shimmerTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "flowStarScale"
+    )
 
     Surface(
         color = extendedColors.streakAmber.copy(alpha = 0.15f),
@@ -277,17 +294,31 @@ fun FlowPointsPill(
                 imageVector = Icons.Rounded.Stars,
                 contentDescription = null,
                 tint = extendedColors.streakAmber,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier
+                    .size(15.dp)
+                    .graphicsLayer {
+                        scaleX = starScale
+                        scaleY = starScale
+                    }
             )
             Spacer(Modifier.width(5.dp))
-            Text(
-                text = "$animatedPoints pts · Lv.${rewardSummary.level}",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = extendedColors.streakAmber
-            )
+            AnimatedContent(
+                targetState = animatedPoints,
+                transitionSpec = {
+                    (slideInVertically(tween(140)) { it / 3 } + fadeIn(tween(140))) togetherWith
+                        (slideOutVertically(tween(100)) { -it / 3 } + fadeOut(tween(100)))
+                },
+                label = "flowPointsDigits"
+            ) { pts ->
+                Text(
+                    text = "$pts pts · Lv.${rewardSummary.level}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = extendedColors.streakAmber
+                )
+            }
         }
     }
 }

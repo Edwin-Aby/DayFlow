@@ -14,6 +14,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,7 +66,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -68,12 +77,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.ai.configureAppCheck
 import com.example.auth.LocalAuthManager
 import com.example.auth.LocalUserSession
 import com.example.data.ScheduleRepository
 import com.example.model.DailyHabit
+import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
+import com.example.model.TaskCategory
+import com.example.model.TaskPriority
 import com.example.model.ThemeMode
 import com.example.notifications.DayFlowNotificationManager
 import com.example.notifications.TaskReminderScheduler
@@ -108,9 +119,6 @@ private const val KEY_DYNAMIC_COLOR = "use_dynamic_color"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Configure Firebase App Check before Compose UI, ViewModels, or Firebase AI calls
-        configureAppCheck(this, intent)
 
         enableEdgeToEdge()
         DayFlowNotificationManager.ensureChannel(applicationContext)
@@ -233,6 +241,7 @@ private fun DayFlowMainScreen(
     onToggleDynamicColor: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val currentUserId = session.userId
 
     val taskViewModel: TaskViewModel = viewModel(
@@ -319,6 +328,12 @@ private fun DayFlowMainScreen(
     }
 
     var selectedTab by remember { mutableStateOf(DayFlowTab.SCHEDULE) }
+    val selectTab: (DayFlowTab) -> Unit = { target ->
+        if (selectedTab != target) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            selectedTab = target
+        }
+    }
     var showTaskEditor by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<ScheduleTask?>(null) }
     var prefilledStartMinute by remember { mutableStateOf<Int?>(null) }
@@ -367,7 +382,7 @@ private fun DayFlowMainScreen(
                         ) {
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.SCHEDULE,
-                                onClick = { selectedTab = DayFlowTab.SCHEDULE },
+                                onClick = { selectTab(DayFlowTab.SCHEDULE) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.SCHEDULE) {
@@ -383,7 +398,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.FOCUS,
-                                onClick = { selectedTab = DayFlowTab.FOCUS },
+                                onClick = { selectTab(DayFlowTab.FOCUS) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.FOCUS) {
@@ -399,7 +414,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.HABITS,
-                                onClick = { selectedTab = DayFlowTab.HABITS },
+                                onClick = { selectTab(DayFlowTab.HABITS) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.HABITS) {
@@ -415,7 +430,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.SUMMARY,
-                                onClick = { selectedTab = DayFlowTab.SUMMARY },
+                                onClick = { selectTab(DayFlowTab.SUMMARY) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
@@ -431,7 +446,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationBarItem(
                                 selected = selectedTab == DayFlowTab.COACH,
-                                onClick = { selectedTab = DayFlowTab.COACH },
+                                onClick = { selectTab(DayFlowTab.COACH) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.COACH) {
@@ -488,7 +503,7 @@ private fun DayFlowMainScreen(
                         ) {
                             NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.SCHEDULE,
-                                onClick = { selectedTab = DayFlowTab.SCHEDULE },
+                                onClick = { selectTab(DayFlowTab.SCHEDULE) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.SCHEDULE) {
@@ -503,7 +518,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.FOCUS,
-                                onClick = { selectedTab = DayFlowTab.FOCUS },
+                                onClick = { selectTab(DayFlowTab.FOCUS) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.FOCUS) {
@@ -518,7 +533,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.HABITS,
-                                onClick = { selectedTab = DayFlowTab.HABITS },
+                                onClick = { selectTab(DayFlowTab.HABITS) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.HABITS) {
@@ -533,7 +548,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.SUMMARY,
-                                onClick = { selectedTab = DayFlowTab.SUMMARY },
+                                onClick = { selectTab(DayFlowTab.SUMMARY) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
@@ -548,7 +563,7 @@ private fun DayFlowMainScreen(
                             )
                             NavigationRailItem(
                                 selected = selectedTab == DayFlowTab.COACH,
-                                onClick = { selectedTab = DayFlowTab.COACH },
+                                onClick = { selectTab(DayFlowTab.COACH) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selectedTab == DayFlowTab.COACH) {
@@ -564,123 +579,177 @@ private fun DayFlowMainScreen(
                         }
                     }
 
-                    when (selectedTab) {
-                        DayFlowTab.SCHEDULE -> {
-                            ScheduleScreen(
-                                uiState = dayScheduleState,
-                                rewardSummary = rewardSummary,
-                                focusTimerState = focusTimerState,
-                                isDarkTheme = isDarkTheme,
-                                hasNotificationPermission = hasNotifPermission,
-                                onRequestNotificationPermission = requestNotifications,
-                                onToggleTheme = onToggleLightDark,
-                                onSelectDate = taskViewModel::selectDate,
-                                onJumpToToday = taskViewModel::jumpToToday,
-                                onSelectCategory = taskViewModel::selectCategoryFilter,
-                                onSelectPriority = taskViewModel::selectPriorityFilter,
-                                onSearchQueryChange = taskViewModel::updateSearchQuery,
-                                onSearchScopeChange = taskViewModel::setSearchScopeAllDays,
-                                onClearFilters = taskViewModel::clearFilters,
-                                onToggleTask = taskViewModel::toggleTaskCompletion,
-                                onEditTask = { task ->
-                                    editingTask = task
-                                    prefilledStartMinute = null
-                                    showTaskEditor = true
-                                },
-                                onDuplicateTask = taskViewModel::duplicateTask,
-                                onStartFocus = { task ->
-                                    viewModel.startFocusSession(task)
-                                    selectedTab = DayFlowTab.FOCUS
-                                },
-                                onToggleFocusPause = viewModel::toggleFocusPause,
-                                onAddFiveMinutesFocus = viewModel::addFiveMinutesToFocus,
-                                onCompleteFocusedTask = viewModel::completeFocusedTask,
-                                onStopFocus = viewModel::stopFocusTimer,
-                                onRescheduleToToday = taskViewModel::rescheduleTaskToToday,
-                                onRescheduleToTomorrow = taskViewModel::rescheduleTaskToTomorrow,
-                                onRescheduleAllOverdue = taskViewModel::rescheduleAllOverdueToToday,
-                                onBookFreeSlot = { startMinute ->
-                                    editingTask = null
-                                    prefilledStartMinute = startMinute
-                                    showTaskEditor = true
-                                },
-                                onAddTask = {
-                                    editingTask = null
-                                    prefilledStartMinute = null
-                                    showTaskEditor = true
-                                },
-                                onOpenProfile = { showProfileSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        DayFlowTab.FOCUS -> {
-                            FocusScreen(
-                                focusTimerState = focusTimerState,
-                                dashboardState = focusDashboardState,
-                                todayPendingTasks = todayPendingTasks,
-                                isDarkTheme = isDarkTheme,
-                                onToggleTheme = onToggleLightDark,
-                                onSelectPreset = viewModel::selectFocusPreset,
-                                onIntentionChange = viewModel::updateFocusIntention,
-                                onSelectLinkedTask = viewModel::selectFocusLinkedTask,
-                                onToggleSoundChime = viewModel::toggleFocusSoundChime,
-                                onGoalMinutesChange = viewModel::updateDailyFocusGoalMinutes,
-                                onStartSession = viewModel::startFocusSession,
-                                onTogglePause = viewModel::toggleFocusPause,
-                                onAddFiveMinutes = viewModel::addFiveMinutesToFocus,
-                                onCompleteSession = viewModel::completeFocusSession,
-                                onStopSession = viewModel::stopFocusTimer,
-                                onOpenProfile = { showProfileSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        DayFlowTab.HABITS -> {
-                            HabitsScreen(
-                                uiState = habitsState,
-                                isDarkTheme = isDarkTheme,
-                                onToggleTheme = onToggleLightDark,
-                                onSelectTimeFilter = viewModel::selectHabitTimeFilter,
-                                onToggleHabitDate = viewModel::toggleHabitOnDate,
-                                onEditHabit = { habit ->
-                                    editingHabit = habit
-                                    showHabitEditor = true
-                                },
-                                onAddHabit = {
-                                    editingHabit = null
-                                    showHabitEditor = true
-                                },
-                                onOpenProfile = { showProfileSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        DayFlowTab.SUMMARY -> {
-                            SummaryScreen(
-                                uiState = summaryState,
-                                rewardSummary = rewardSummary,
-                                isDarkTheme = isDarkTheme,
-                                onToggleTheme = onToggleLightDark,
-                                onOpenProfile = { showProfileSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        DayFlowTab.COACH -> {
-                            AiCoachScreen(
-                                uiState = coachState,
-                                isDarkTheme = isDarkTheme,
-                                onToggleTheme = onToggleLightDark,
-                                onSelectRole = coachViewModel::selectRole,
-                                onSendMessage = { prompt ->
-                                    coachViewModel.sendMessage(
-                                        rawPrompt = prompt,
-                                        tasks = currentTasks,
-                                        habits = currentHabits,
-                                        selectedDateKey = dayScheduleState.selectedDateKey
-                                    )
-                                },
-                                onClearChat = coachViewModel::clearConversation,
-                                onOpenProfile = { showProfileSheet = true },
-                                modifier = Modifier.weight(1f)
-                            )
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val enterSlide = { fullWidth: Int -> if (forward) fullWidth / 12 else -fullWidth / 12 }
+                            val exitSlide = { fullWidth: Int -> if (forward) -fullWidth / 16 else fullWidth / 16 }
+                            (slideInHorizontally(animationSpec = tween(220), initialOffsetX = enterSlide) +
+                                fadeIn(animationSpec = tween(220))) togetherWith
+                                (slideOutHorizontally(animationSpec = tween(170), targetOffsetX = exitSlide) +
+                                    fadeOut(animationSpec = tween(160)))
+                        },
+                        label = "tabContentTransition"
+                    ) { currentTab ->
+                        when (currentTab) {
+                            DayFlowTab.SCHEDULE -> {
+                                ScheduleScreen(
+                                    uiState = dayScheduleState,
+                                    rewardSummary = rewardSummary,
+                                    focusTimerState = focusTimerState,
+                                    isDarkTheme = isDarkTheme,
+                                    hasNotificationPermission = hasNotifPermission,
+                                    onRequestNotificationPermission = requestNotifications,
+                                    onToggleTheme = onToggleLightDark,
+                                    onSelectDate = taskViewModel::selectDate,
+                                    onJumpToToday = taskViewModel::jumpToToday,
+                                    onSelectCategory = taskViewModel::selectCategoryFilter,
+                                    onSelectPriority = taskViewModel::selectPriorityFilter,
+                                    onSearchQueryChange = taskViewModel::updateSearchQuery,
+                                    onSearchScopeChange = taskViewModel::setSearchScopeAllDays,
+                                    onClearFilters = taskViewModel::clearFilters,
+                                    onToggleTask = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.toggleTaskCompletion(task)
+                                    },
+                                    onEditTask = { task ->
+                                        editingTask = task
+                                        prefilledStartMinute = null
+                                        showTaskEditor = true
+                                    },
+                                    onDuplicateTask = taskViewModel::duplicateTask,
+                                    onStartFocus = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.startFocusSession(task)
+                                        selectedTab = DayFlowTab.FOCUS
+                                    },
+                                    onToggleFocusPause = viewModel::toggleFocusPause,
+                                    onAddFiveMinutesFocus = viewModel::addFiveMinutesToFocus,
+                                    onCompleteFocusedTask = viewModel::completeFocusedTask,
+                                    onStopFocus = viewModel::stopFocusTimer,
+                                    onRescheduleToToday = taskViewModel::rescheduleTaskToToday,
+                                    onRescheduleToTomorrow = taskViewModel::rescheduleTaskToTomorrow,
+                                    onRescheduleAllOverdue = taskViewModel::rescheduleAllOverdueToToday,
+                                    onBookFreeSlot = { startMinute ->
+                                        editingTask = null
+                                        prefilledStartMinute = startMinute
+                                        showTaskEditor = true
+                                    },
+                                    onAddTask = {
+                                        editingTask = null
+                                        prefilledStartMinute = null
+                                        showTaskEditor = true
+                                    },
+                                    onOpenProfile = { showProfileSheet = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            DayFlowTab.FOCUS -> {
+                                FocusScreen(
+                                    focusTimerState = focusTimerState,
+                                    dashboardState = focusDashboardState,
+                                    todayPendingTasks = todayPendingTasks,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = onToggleLightDark,
+                                    onSelectPreset = viewModel::selectFocusPreset,
+                                    onIntentionChange = viewModel::updateFocusIntention,
+                                    onSelectLinkedTask = viewModel::selectFocusLinkedTask,
+                                    onToggleSoundChime = viewModel::toggleFocusSoundChime,
+                                    onGoalMinutesChange = viewModel::updateDailyFocusGoalMinutes,
+                                    onStartSession = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.startFocusSession(task)
+                                    },
+                                    onTogglePause = viewModel::toggleFocusPause,
+                                    onAddFiveMinutes = viewModel::addFiveMinutesToFocus,
+                                    onCompleteSession = { markDone ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.completeFocusSession(markDone)
+                                    },
+                                    onStopSession = viewModel::stopFocusTimer,
+                                    onOpenProfile = { showProfileSheet = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            DayFlowTab.HABITS -> {
+                                HabitsScreen(
+                                    uiState = habitsState,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = onToggleLightDark,
+                                    onSelectTimeFilter = viewModel::selectHabitTimeFilter,
+                                    onToggleHabitDate = { habit, dateKey ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.toggleHabitOnDate(habit, dateKey)
+                                    },
+                                    onEditHabit = { habit ->
+                                        editingHabit = habit
+                                        showHabitEditor = true
+                                    },
+                                    onAddHabit = {
+                                        editingHabit = null
+                                        showHabitEditor = true
+                                    },
+                                    onOpenProfile = { showProfileSheet = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            DayFlowTab.SUMMARY -> {
+                                SummaryScreen(
+                                    uiState = summaryState,
+                                    rewardSummary = rewardSummary,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = onToggleLightDark,
+                                    onOpenProfile = { showProfileSheet = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            DayFlowTab.COACH -> {
+                                AiCoachScreen(
+                                    uiState = coachState,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = onToggleLightDark,
+                                    onSelectRole = coachViewModel::selectRole,
+                                    onSendMessage = { prompt ->
+                                        coachViewModel.sendMessage(
+                                            rawPrompt = prompt,
+                                            tasks = currentTasks,
+                                            habits = currentHabits,
+                                            selectedDateKey = dayScheduleState.selectedDateKey
+                                        )
+                                    },
+                                    onApplySuggestedTask = { messageId, suggestionIndex, suggestion ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val targetDate = dayScheduleState.selectedDateKey
+                                        val occupied = currentTasks
+                                            .filter { it.dateKey == targetDate }
+                                            .map { it.startMinute.toInt() to it.durationMinutes.toInt() }
+                                        val freeSlot = DateUtils.findNextFreeSlot(
+                                            occupiedIntervals = occupied,
+                                            searchStartMinute = 9 * 60,
+                                            searchEndMinute = 22 * 60,
+                                            minGapMinutes = suggestion.durationMinutes.coerceIn(15, 180)
+                                        )
+                                        taskViewModel.saveTask(
+                                            existingTask = null,
+                                            title = suggestion.title,
+                                            notes = "Added from DayFlow AI Coach",
+                                            dateKey = targetDate,
+                                            startMinute = freeSlot?.first ?: (9 * 60),
+                                            durationMinutes = suggestion.durationMinutes.coerceIn(15, 180),
+                                            category = TaskCategory.WORK,
+                                            priority = TaskPriority.MEDIUM,
+                                            reminderOption = ReminderOption.FIFTEEN_MIN,
+                                            tags = listOf("coach")
+                                        )
+                                        coachViewModel.markSuggestedTaskApplied(messageId, suggestionIndex)
+                                    },
+                                    onClearChat = coachViewModel::clearConversation,
+                                    onOpenProfile = { showProfileSheet = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }

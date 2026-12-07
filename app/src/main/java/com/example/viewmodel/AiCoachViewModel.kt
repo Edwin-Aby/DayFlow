@@ -1,26 +1,19 @@
 package com.example.viewmodel
 
+import android.app.Application
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.ChatTurn
+import com.example.ai.CoachConfigStore
+import com.example.ai.CoachConnectionConfig
+import com.example.ai.CoachProviderPreset
+import com.example.ai.QwenStreamClient
 import com.example.model.DailyHabit
 import com.example.model.ScheduleTask
 import com.example.util.DateUtils
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,49 +24,45 @@ import java.util.UUID
 
 enum class CoachRole(
     val displayName: String,
-    val modelName: String,
     val modelBadge: String,
-    val thinkingLevel: ThinkingLevel,
-    val hasFallback: Boolean,
+    val tier: CoachModelTier,
     val description: String,
     val systemInstructionText: String
 ) {
     SCHEDULE_COACH(
         displayName = "Schedule Coach",
-        modelName = "gemini-4-hydrogen",
-        modelBadge = "4-Hydrogen",
-        thinkingLevel = ThinkingLevel.LOW,
-        hasFallback = true,
+        modelBadge = "Qwen Plus",
+        tier = CoachModelTier.BALANCED,
         description = "Balanced daily planning & time-blocking advice",
-        systemInstructionText = "You are DayFlow's Schedule Coach. Help the user organize their daily tasks, prioritize high-impact work, add realistic buffer time, and prevent burnout. Keep suggestions concise, warm, and actionable."
+        systemInstructionText = "You are DayFlow's Schedule Coach. Help the user organize daily tasks, prioritize high-impact work, add realistic buffer time, and prevent burnout. Keep replies concise, warm, and actionable. Whenever you propose tasks the user could schedule today, include 1-3 lines formatted like `- [25m] Task title`."
     ),
     QUICK_SPRINT(
         displayName = "Quick Sprint",
-        modelName = "gemini-3.5-flash-lite",
-        modelBadge = "3.5-Flash-Lite",
-        thinkingLevel = ThinkingLevel.MINIMAL,
-        hasFallback = false,
+        modelBadge = "Qwen Turbo",
+        tier = CoachModelTier.FAST,
         description = "Ultra-fast micro-plans & rapid answers",
-        systemInstructionText = "You are DayFlow's Quick Sprint assistant. Give ultra-fast, crisp 2-4 bullet action steps so the user can start moving immediately."
+        systemInstructionText = "You are DayFlow's Quick Sprint assistant. Give crisp 2-4 bullet action steps so the user can start immediately. When proposing actionable blocks, include lines formatted like `- [15m] Task title`."
     ),
     DEEP_STRATEGIST(
         displayName = "Deep Strategist",
-        modelName = "gemini-3.8-flash",
-        modelBadge = "3.8-Flash",
-        thinkingLevel = ThinkingLevel.LOW,
-        hasFallback = true,
+        modelBadge = "Qwen Max",
+        tier = CoachModelTier.DEEP,
         description = "Deep reasoning for complex goals & tradeoffs",
-        systemInstructionText = "You are DayFlow's Deep Strategist. Analyze complex goals, resolve competing deadlines, sequence deep-work blocks, and explain prioritization tradeoffs clearly."
+        systemInstructionText = "You are DayFlow's Deep Strategist. Analyze complex goals, resolve competing deadlines, sequence deep-work blocks, and explain prioritization tradeoffs clearly. When proposing tasks, format 1-3 lines like `- [45m] Task title`."
     ),
     WORKFLOW_ARCHITECT(
         displayName = "Workflow Architect",
-        modelName = "gemini-4-hydrogen",
-        modelBadge = "4-Hydrogen",
-        thinkingLevel = ThinkingLevel.LOW,
-        hasFallback = true,
-        description = "Multi-step interactive routines & habit systems",
-        systemInstructionText = "You are DayFlow's Workflow Architect. Design structured multi-step routines combining scheduled tasks, daily habits, and recovery breaks tailored to the user's energy."
+        modelBadge = "Qwen Plus",
+        tier = CoachModelTier.BALANCED,
+        description = "Structured routines & habit systems",
+        systemInstructionText = "You are DayFlow's Workflow Architect. Design structured routines combining scheduled tasks, daily habits, and recovery breaks. Include actionable lines formatted like `- [30m] Task title` when suggesting schedule blocks."
     )
+}
+
+enum class CoachModelTier {
+    FAST,
+    BALANCED,
+    DEEP
 }
 
 enum class ChatAuthor {
@@ -81,12 +70,19 @@ enum class ChatAuthor {
     MODEL
 }
 
+data class CoachSuggestedTask(
+    val title: String,
+    val durationMinutes: Int,
+    val applied: Boolean = false
+)
+
 data class CoachChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val author: ChatAuthor,
     val text: String,
     val roleLabel: String = "",
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val suggestedTasks: List<CoachSuggestedTask> = emptyList()
 )
 
 sealed interface CoachChatUiState {
@@ -94,62 +90,43 @@ sealed interface CoachChatUiState {
     data object Loading : CoachChatUiState
     data class Streaming(val partialText: String) : CoachChatUiState
     data class Success(val lastResponse: String) : CoachChatUiState
-    data class Error(val message: String) : CoachChatUiState
+    data class Error(val message: String, val isConfigurationIssue: Boolean = false) : CoachChatUiState
 }
 
 data class AiCoachScreenState(
     val selectedRole: CoachRole = CoachRole.SCHEDULE_COACH,
     val messages: List<CoachChatMessage> = emptyList(),
     val status: CoachChatUiState = CoachChatUiState.Idle,
-    val lastFailedPrompt: String? = null
+    val lastFailedPrompt: String? = null,
+    val connectionConfig: CoachConnectionConfig = CoachConnectionConfig()
 )
 
-class AiCoachViewModel : ViewModel() {
+class AiCoachViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(AiCoachScreenState())
+    private val configStore = CoachConfigStore.getInstance(application.applicationContext)
+
+    private val _uiState = MutableStateFlow(
+        AiCoachScreenState(connectionConfig = configStore.config.value)
+    )
     val uiState: StateFlow<AiCoachScreenState> = _uiState.asStateFlow()
 
-    private val scheduleCoachPrimary by lazy { buildModel(CoachRole.SCHEDULE_COACH) }
-    private val quickSprintModel by lazy { buildModel(CoachRole.QUICK_SPRINT) }
-    private val deepStrategistPrimary by lazy { buildModel(CoachRole.DEEP_STRATEGIST) }
-    private val workflowArchitectPrimary by lazy { buildModel(CoachRole.WORKFLOW_ARCHITECT) }
-
-    private val fallbackModels = mutableMapOf<CoachRole, GenerativeModel>()
-
-    private fun buildModel(role: CoachRole): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = role.modelName,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = role.thinkingLevel
-                }
-            },
-            systemInstruction = content {
-                text(role.systemInstructionText)
-            }
-        )
-
-    private fun getPrimaryModel(role: CoachRole): GenerativeModel = when (role) {
-        CoachRole.SCHEDULE_COACH -> scheduleCoachPrimary
-        CoachRole.QUICK_SPRINT -> quickSprintModel
-        CoachRole.DEEP_STRATEGIST -> deepStrategistPrimary
-        CoachRole.WORKFLOW_ARCHITECT -> workflowArchitectPrimary
-    }
-
-    private fun getFallbackModel(role: CoachRole): GenerativeModel =
-        fallbackModels.getOrPut(role) {
-            Firebase.ai.generativeModel(
-                modelName = FALLBACK_MODEL_NAME,
-                generationConfig = generationConfig {
-                    thinkingConfig = thinkingConfig {
-                        thinkingLevel = ThinkingLevel.MINIMAL
+    init {
+        viewModelScope.launch {
+            configStore.config.collect { cfg ->
+                _uiState.update { state ->
+                    val clearedError = if (cfg.isReady &&
+                        state.status is CoachChatUiState.Error &&
+                        state.status.isConfigurationIssue
+                    ) {
+                        CoachChatUiState.Idle
+                    } else {
+                        state.status
                     }
-                },
-                systemInstruction = content {
-                    text(role.systemInstructionText)
+                    state.copy(connectionConfig = cfg, status = clearedError)
                 }
-            )
+            }
         }
+    }
 
     fun selectRole(role: CoachRole) {
         if (_uiState.value.selectedRole == role) return
@@ -177,29 +154,22 @@ class AiCoachViewModel : ViewModel() {
         }
     }
 
-    private suspend fun <T> runWithFallback(
-        role: CoachRole,
-        block: suspend (GenerativeModel) -> T
-    ): T {
-        val primary = getPrimaryModel(role)
-        if (!role.hasFallback) {
-            return withTimeout(FALLBACK_TIMEOUT_MS) { block(primary) }
+    fun markSuggestedTaskApplied(messageId: String, suggestionIndex: Int) {
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId) {
+                        msg.copy(
+                            suggestedTasks = msg.suggestedTasks.mapIndexed { idx, item ->
+                                if (idx == suggestionIndex) item.copy(applied = true) else item
+                            }
+                        )
+                    } else {
+                        msg
+                    }
+                }
+            )
         }
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model ${role.modelName} timed out; falling back to $FALLBACK_MODEL_NAME", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                throw e
-            }
-            Log.w(TAG, "Primary model ${role.modelName} hit transient error; falling back to $FALLBACK_MODEL_NAME", e)
-        }
-        val fallback = getFallbackModel(role)
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     fun sendMessage(
@@ -216,12 +186,30 @@ class AiCoachViewModel : ViewModel() {
             return
         }
 
+        val currentConfig = configStore.config.value
+        if (!currentConfig.isReady) {
+            _uiState.update {
+                it.copy(
+                    status = CoachChatUiState.Error(
+                        message = "Connect your free Qwen Proxy URL or add a personal API key in Preferences to start chatting.",
+                        isConfigurationIssue = true
+                    ),
+                    lastFailedPrompt = trimmed
+                )
+            }
+            return
+        }
+
         val role = _uiState.value.selectedRole
-        val priorHistory: List<Content> = _uiState.value.messages
+        val modelId = resolveModel(role, currentConfig.providerPreset)
+        val priorHistory = _uiState.value.messages
             .filter { !it.isStreaming && it.text.isNotBlank() }
+            .takeLast(10)
             .map { msg ->
-                val contentRole = if (msg.author == ChatAuthor.USER) "user" else "model"
-                content(contentRole) { text(msg.text) }
+                ChatTurn(
+                    role = if (msg.author == ChatAuthor.USER) "user" else "assistant",
+                    content = msg.text
+                )
             }
 
         val userMessage = CoachChatMessage(
@@ -246,21 +234,29 @@ class AiCoachViewModel : ViewModel() {
         }
 
         val contextBlock = buildScheduleContext(tasks, habits, selectedDateKey)
-        val promptWithContext = if (priorHistory.none { it.role == "user" }) {
+        val contextualUserTurn = if (priorHistory.none { it.role == "user" }) {
             "Current DayFlow context ($selectedDateKey):\n$contextBlock\n\nUser request: $trimmed"
         } else {
             "Latest DayFlow snapshot ($selectedDateKey): $contextBlock\n\nUser message: $trimmed"
         }
 
+        val requestTurns = buildList {
+            add(ChatTurn(role = "system", content = role.systemInstructionText))
+            addAll(priorHistory)
+            add(ChatTurn(role = "user", content = contextualUserTurn))
+        }
+
         viewModelScope.launch {
             try {
-                val finalText = runWithFallback(role) { model ->
-                    val chat = model.startChat(history = priorHistory)
+                val fullText = withTimeout(REQUEST_TIMEOUT_MS) {
                     val accumulated = StringBuilder()
-                    chat.sendMessageStream(promptWithContext).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        if (chunkText.isNotEmpty()) {
-                            accumulated.append(chunkText)
+                    QwenStreamClient.streamChat(
+                        config = currentConfig,
+                        model = modelId,
+                        messages = requestTurns
+                    ).collect { chunk ->
+                        if (chunk.isNotEmpty()) {
+                            accumulated.append(chunk)
                             val partial = accumulated.toString()
                             _uiState.update { state ->
                                 state.copy(
@@ -275,13 +271,18 @@ class AiCoachViewModel : ViewModel() {
                     accumulated.toString().trim()
                 }
 
-                if (finalText.isNotEmpty()) {
+                if (fullText.isNotEmpty()) {
+                    val suggestions = extractSuggestedTasks(fullText)
                     _uiState.update { state ->
                         state.copy(
-                            status = CoachChatUiState.Success(finalText),
+                            status = CoachChatUiState.Success(fullText),
                             messages = state.messages.map { msg ->
                                 if (msg.id == streamingId) {
-                                    msg.copy(text = finalText, isStreaming = false)
+                                    msg.copy(
+                                        text = fullText,
+                                        isStreaming = false,
+                                        suggestedTasks = suggestions
+                                    )
                                 } else {
                                     msg
                                 }
@@ -292,35 +293,45 @@ class AiCoachViewModel : ViewModel() {
                     handleFailure(
                         streamingId = streamingId,
                         failedPrompt = trimmed,
-                        message = "The assistant returned an empty response. Please try again."
+                        message = "The assistant returned an empty response. Please try again.",
+                        isConfigurationIssue = false
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini coach request timed out after fallback", e)
+                Log.e(TAG, "Qwen coach request timed out", e)
                 handleFailure(
                     streamingId = streamingId,
                     failedPrompt = trimmed,
-                    message = "Request timed out. Check your internet connection and retry."
+                    message = "Request timed out. Check your connection or Proxy URL and retry.",
+                    isConfigurationIssue = false
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Gemini coach request failed", e)
+                Log.e(TAG, "Qwen coach request failed", e)
+                val msg = formatCoachErrorMessage(e.localizedMessage.orEmpty())
+                val isConfig = "proxy" in msg.lowercase() || "api key" in msg.lowercase() || "401" in msg || "403" in msg
                 handleFailure(
                     streamingId = streamingId,
                     failedPrompt = trimmed,
-                    message = formatCoachError(e)
+                    message = msg,
+                    isConfigurationIssue = isConfig
                 )
             }
         }
     }
 
-    private fun handleFailure(streamingId: String, failedPrompt: String, message: String) {
+    private fun handleFailure(
+        streamingId: String,
+        failedPrompt: String,
+        message: String,
+        isConfigurationIssue: Boolean
+    ) {
         _uiState.update { state ->
             state.copy(
                 messages = state.messages.filterNot { it.id == streamingId && it.text.isBlank() }
                     .map { if (it.id == streamingId) it.copy(isStreaming = false) else it },
-                status = CoachChatUiState.Error(message),
+                status = CoachChatUiState.Error(message, isConfigurationIssue = isConfigurationIssue),
                 lastFailedPrompt = failedPrompt
             )
         }
@@ -356,58 +367,47 @@ class AiCoachViewModel : ViewModel() {
 
     companion object {
         private const val TAG = "AiCoachVM"
-        private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
-        private const val PRIMARY_TIMEOUT_MS = 25_000L
-        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private const val REQUEST_TIMEOUT_MS = 55_000L
 
-        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-            "unavailable",
-            "overloaded",
-            "high demand",
-            "resource exhausted",
-            "resource_exhausted",
-            "quota",
-            "rate limit",
-            "too many requests",
-            "deadline exceeded"
+        private val ACTION_LINE_REGEX = Regex(
+            """^\s*(?:[-*•]|\d+[.)])\s*\[(\d{1,3})\s*(?:m|min|mins|minutes)?\]\s*(.+)$""",
+            RegexOption.IGNORE_CASE
         )
 
-        fun isTransientAiFailure(e: Exception): Boolean {
-            if (e is RequestTimeoutException || e is QuotaExceededException) {
-                return true
-            }
-            if (e is ServerException) {
-                return isTransientServerMessage(e.message.orEmpty())
-            }
-            return false
+        fun resolveModel(role: CoachRole, preset: CoachProviderPreset): String = when (role.tier) {
+            CoachModelTier.FAST -> preset.fastModel
+            CoachModelTier.BALANCED -> preset.defaultModel
+            CoachModelTier.DEEP -> preset.deepModel
         }
 
-        fun isTransientServerMessage(rawMessage: String): Boolean {
-            val message = rawMessage.lowercase()
-            if ("app check" in message ||
-                "free tier" in message ||
-                "billing" in message ||
-                NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)
-            ) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        fun extractSuggestedTasks(replyText: String): List<CoachSuggestedTask> {
+            return replyText.lineSequence()
+                .mapNotNull { line ->
+                    val match = ACTION_LINE_REGEX.matchEntire(line.trim()) ?: return@mapNotNull null
+                    val rawDuration = match.groupValues[1].toIntOrNull()?.coerceIn(10, 180) ?: 25
+                    val cleanTitle = match.groupValues[2]
+                        .replace("**", "")
+                        .replace("__", "")
+                        .trim()
+                        .take(90)
+                    if (cleanTitle.length < 3) return@mapNotNull null
+                    CoachSuggestedTask(title = cleanTitle, durationMinutes = rawDuration)
+                }
+                .distinctBy { it.title.lowercase() }
+                .take(4)
+                .toList()
         }
-
-        fun formatCoachError(e: Exception): String =
-            formatCoachErrorMessage(e.localizedMessage.orEmpty())
 
         fun formatCoachErrorMessage(raw: String): String {
-            val lower = raw.lowercase()
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) {
+                return "Unable to reach AI Coach right now. Check your internet or connection settings."
+            }
+            val lower = trimmed.lowercase()
             return when {
-                "free tier" in lower || "billing" in lower ->
-                    "Gemini free tier is currently unavailable on the linked Google Cloud project. Enable a free-eligible/billed project in AI Studio to use live AI Coach. All Schedule, Focus, Habits, Rewards, and Summary features continue working locally."
-                "app check" in lower || "403" in lower ->
-                    "App attestation check failed (HTTP 403). Please ensure you are running an official build with network access."
-                else -> raw.ifBlank { "Failed to reach Gemini Coach." }
+                "unable to resolve host" in lower || "failed to connect" in lower || "network" in lower ->
+                    "Offline or unreachable endpoint. Check your internet connection or Proxy URL."
+                else -> trimmed
             }
         }
     }

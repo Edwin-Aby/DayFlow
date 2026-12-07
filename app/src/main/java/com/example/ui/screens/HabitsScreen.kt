@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -226,7 +232,12 @@ fun HabitsScreen(
                             todayKey = uiState.todayKey,
                             last7DaysKeys = uiState.last7DaysKeys,
                             onToggleDate = { dateKey -> onToggleHabitDate(habit, dateKey) },
-                            onClick = { onEditHabit(habit) }
+                            onClick = { onEditHabit(habit) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(200),
+                                fadeOutSpec = tween(160),
+                                placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            )
                         )
                     }
                 }
@@ -325,11 +336,26 @@ private fun HabitStreakProgressCard(uiState: HabitsDashboardUiState) {
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val flamePulseTransition = rememberInfiniteTransition(label = "bestFlamePulse")
+                                val flameScale by flamePulseTransition.animateFloat(
+                                    initialValue = 1.0f,
+                                    targetValue = if (uiState.bestActiveStreak > 0) 1.15f else 1.0f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(durationMillis = 850),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "bestFlameScale"
+                                )
                                 Icon(
                                     imageVector = Icons.Rounded.LocalFireDepartment,
                                     contentDescription = null,
                                     tint = extendedColors.streakAmber,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer {
+                                            scaleX = flameScale
+                                            scaleY = flameScale
+                                        }
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
@@ -424,7 +450,8 @@ private fun HabitStreakCard(
     todayKey: String,
     last7DaysKeys: List<String>,
     onToggleDate: (String) -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val extendedColors = LocalDayFlowColors.current
     val category = habit.categoryEnum()
@@ -432,6 +459,16 @@ private fun HabitStreakCard(
     val isDoneToday = habit.isCompletedOn(todayKey)
     val currentStreak = habit.currentStreak(todayKey)
     val bestStreak = habit.bestStreak()
+    val cardFlameTransition = rememberInfiniteTransition(label = "habitFlame_${habit.id}")
+    val cardFlameScale by cardFlameTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = if (currentStreak > 0) 1.16f else 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "habitFlameScale"
+    )
 
     Card(
         shape = MaterialTheme.shapes.medium,
@@ -443,7 +480,7 @@ private fun HabitStreakCard(
             if (isDoneToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
             else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
@@ -550,7 +587,12 @@ private fun HabitStreakCard(
                                 imageVector = Icons.Rounded.LocalFireDepartment,
                                 contentDescription = null,
                                 tint = extendedColors.streakAmber,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .graphicsLayer {
+                                        scaleX = cardFlameScale
+                                        scaleY = cardFlameScale
+                                    }
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
@@ -597,18 +639,33 @@ private fun HabitStreakCard(
                     last7DaysKeys.forEach { dayKey ->
                         val done = habit.isCompletedOn(dayKey)
                         val isToday = dayKey == todayKey
+                        val dotBg by animateColorAsState(
+                            targetValue = when {
+                                done -> catColor
+                                isToday -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            animationSpec = tween(200),
+                            label = "habitDotColor"
+                        )
+                        val dotScale by animateFloatAsState(
+                            targetValue = if (done) 1.0f else 0.9f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "habitDotPop"
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = dotScale
+                                    scaleY = dotScale
+                                }
                                 .clip(CircleShape)
-                                .background(
-                                    when {
-                                        done -> catColor
-                                        isToday -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    }
-                                )
+                                .background(dotBg)
                                 .clickable { onToggleDate(dayKey) }
                         ) {
                             Text(

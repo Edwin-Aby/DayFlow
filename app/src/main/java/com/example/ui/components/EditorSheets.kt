@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Output
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ai.CoachConfigStore
+import com.example.ai.CoachProviderPreset
 import com.example.auth.LocalAuthManager
 import com.example.auth.LocalUserSession
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -760,7 +763,7 @@ fun HabitEditorSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileAndNotificationsSheet(
     session: LocalUserSession,
@@ -784,10 +787,20 @@ fun ProfileAndNotificationsSheet(
         (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
     }
 
+    val coachConfigStore = remember(context) { CoachConfigStore.getInstance(context) }
+    val initialCoachConfig = remember(coachConfigStore) { coachConfigStore.config.value }
+
     var showPinDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var regeneratedKey by remember { mutableStateOf<String?>(null) }
     var securityStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    var proxyUrlInput by remember(initialCoachConfig) { mutableStateOf(initialCoachConfig.proxyUrl) }
+    var customKeyInput by remember(initialCoachConfig) { mutableStateOf(initialCoachConfig.customApiKey) }
+    var selectedPreset by remember(initialCoachConfig) { mutableStateOf(initialCoachConfig.providerPreset) }
+    var preferByok by remember(initialCoachConfig) { mutableStateOf(initialCoachConfig.preferByokOverProxy) }
+    var coachSaveMessage by remember { mutableStateOf<String?>(null) }
+    var coachSaveIsError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1093,6 +1106,165 @@ fun ProfileAndNotificationsSheet(
                         ) {
                             Text("Send Test Reminder")
                         }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // AI Coach Connection (Free Proxy URL + Optional Power-User BYOK Key)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.SmartToy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AI Coach Connection",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Use a free Cloudflare Proxy URL (zero leaked keys) or your own API key.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = proxyUrlInput,
+                        onValueChange = {
+                            proxyUrlInput = it
+                            coachSaveMessage = null
+                        },
+                        label = { Text("Proxy URL (recommended for shared APKs)") },
+                        placeholder = { Text("https://dayflow-coach.yourname.workers.dev") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("coach_proxy_url_input")
+                    )
+
+                    Text(
+                        text = "Direct Key Provider Preset (BYOK)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CoachProviderPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPreset == preset,
+                                onClick = {
+                                    selectedPreset = preset
+                                    coachSaveMessage = null
+                                },
+                                label = { Text(preset.displayName) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = selectedPreset.hintText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = customKeyInput,
+                        onValueChange = {
+                            customKeyInput = it
+                            coachSaveMessage = null
+                        },
+                        label = { Text("Optional Personal API Key (stored on-device)") },
+                        placeholder = { Text("sk-... (never backed up to cloud)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("coach_byok_input")
+                    )
+
+                    if (customKeyInput.isNotBlank() && proxyUrlInput.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Prefer Personal Key over Proxy",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Switch(
+                                checked = preferByok,
+                                onCheckedChange = { preferByok = it }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (customKeyInput.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    coachConfigStore.clearCustomKey()
+                                    customKeyInput = ""
+                                    preferByok = false
+                                    coachSaveIsError = false
+                                    coachSaveMessage = "Personal API key cleared."
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Clear Key")
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                coachConfigStore.updateConfig(
+                                    proxyUrl = proxyUrlInput,
+                                    customApiKey = customKeyInput,
+                                    providerPreset = selectedPreset,
+                                    preferByokOverProxy = preferByok
+                                ).onSuccess { saved ->
+                                    coachSaveIsError = false
+                                    coachSaveMessage = "Saved: ${saved.activeEndpointSummary}"
+                                }.onFailure { err ->
+                                    coachSaveIsError = true
+                                    coachSaveMessage = err.localizedMessage
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("save_coach_config_button")
+                        ) {
+                            Text("Save Coach Setup")
+                        }
+                    }
+
+                    if (coachSaveMessage != null) {
+                        Text(
+                            text = coachSaveMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (coachSaveIsError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
                     }
                 }
             }

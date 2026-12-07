@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.ai.CoachConfigStore
+import com.example.ai.CoachConnectionConfig
+import com.example.ai.CoachConnectionMode
+import com.example.ai.CoachProviderPreset
+import com.example.ai.QwenStreamClient
 import com.example.viewmodel.AiCoachViewModel
 import com.example.viewmodel.CoachRole
-import com.google.firebase.ai.type.ThinkingLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,43 +15,99 @@ import org.junit.Test
 class AiCoachErrorHandlingTest {
 
     @Test
-    fun coachRolesUseSupportedModelsAndValidThinkingLevels() {
-        assertEquals("gemini-4-hydrogen", CoachRole.SCHEDULE_COACH.modelName)
-        assertEquals(ThinkingLevel.LOW, CoachRole.SCHEDULE_COACH.thinkingLevel)
-        assertTrue(CoachRole.SCHEDULE_COACH.hasFallback)
-
-        assertEquals("gemini-3.5-flash-lite", CoachRole.QUICK_SPRINT.modelName)
-        assertEquals(ThinkingLevel.MINIMAL, CoachRole.QUICK_SPRINT.thinkingLevel)
-        assertFalse(CoachRole.QUICK_SPRINT.hasFallback)
-
-        assertEquals("gemini-3.8-flash", CoachRole.DEEP_STRATEGIST.modelName)
-        assertEquals(ThinkingLevel.LOW, CoachRole.DEEP_STRATEGIST.thinkingLevel)
-        assertTrue(CoachRole.DEEP_STRATEGIST.hasFallback)
-
-        assertEquals("gemini-4-hydrogen", CoachRole.WORKFLOW_ARCHITECT.modelName)
-        assertEquals(ThinkingLevel.LOW, CoachRole.WORKFLOW_ARCHITECT.thinkingLevel)
-        assertTrue(CoachRole.WORKFLOW_ARCHITECT.hasFallback)
+    fun resolveModelMapsRolesToSelectedProviderPreset() {
+        assertEquals(
+            "qwen-plus",
+            AiCoachViewModel.resolveModel(CoachRole.SCHEDULE_COACH, CoachProviderPreset.QWEN_DASHSCOPE)
+        )
+        assertEquals(
+            "qwen-turbo",
+            AiCoachViewModel.resolveModel(CoachRole.QUICK_SPRINT, CoachProviderPreset.QWEN_DASHSCOPE)
+        )
+        assertEquals(
+            "qwen-max",
+            AiCoachViewModel.resolveModel(CoachRole.DEEP_STRATEGIST, CoachProviderPreset.QWEN_DASHSCOPE)
+        )
+        assertEquals(
+            "qwen/qwen3-32b:free",
+            AiCoachViewModel.resolveModel(CoachRole.WORKFLOW_ARCHITECT, CoachProviderPreset.OPENROUTER_FREE)
+        )
+        assertEquals(
+            "llama-3.1-8b-instant",
+            AiCoachViewModel.resolveModel(CoachRole.QUICK_SPRINT, CoachProviderPreset.GROQ_FREE)
+        )
     }
 
     @Test
-    fun transientDetectionSkipsNonTransientBillingOrAppCheckErrors() {
-        val billingMsg =
-            "The Gemini API free tier is not available for this project. Please set up billing."
-        assertFalse(AiCoachViewModel.isTransientServerMessage(billingMsg))
+    fun connectionConfigResolvesProxyByokAndUnconfiguredModes() {
+        val unconfigured = CoachConnectionConfig(proxyUrl = "", customApiKey = "")
+        assertEquals(CoachConnectionMode.UNCONFIGURED, unconfigured.activeMode)
+        assertFalse(unconfigured.isReady)
 
-        val formatted = AiCoachViewModel.formatCoachErrorMessage(billingMsg)
-        assertTrue(formatted.contains("free tier", ignoreCase = true))
-        assertTrue(formatted.contains("Schedule, Focus, Habits, Rewards", ignoreCase = false))
+        val proxyOnly = CoachConnectionConfig(
+            proxyUrl = "https://dayflow-coach.example.workers.dev",
+            customApiKey = ""
+        )
+        assertEquals(CoachConnectionMode.PROXY, proxyOnly.activeMode)
+        assertTrue(proxyOnly.isReady)
 
-        val appCheckMsg = "HTTP 403 App Check token rejected"
-        assertFalse(AiCoachViewModel.isTransientServerMessage(appCheckMsg))
-        assertTrue(AiCoachViewModel.formatCoachErrorMessage(appCheckMsg).contains("403"))
+        val bothProxyPreferred = CoachConnectionConfig(
+            proxyUrl = "https://dayflow-coach.example.workers.dev",
+            customApiKey = "sk-user-key",
+            preferByokOverProxy = false
+        )
+        assertEquals(CoachConnectionMode.PROXY, bothProxyPreferred.activeMode)
+
+        val bothByokPreferred = bothProxyPreferred.copy(preferByokOverProxy = true)
+        assertEquals(CoachConnectionMode.BYOK, bothByokPreferred.activeMode)
     }
 
     @Test
-    fun transientDetectionRetries503OverloadAndRateLimitMessages() {
-        assertTrue(AiCoachViewModel.isTransientServerMessage("503 Service unavailable due to high demand"))
-        assertTrue(AiCoachViewModel.isTransientServerMessage("429 Too many requests"))
-        assertTrue(AiCoachViewModel.isTransientServerMessage("504 Deadline exceeded"))
+    fun endpointValidationRequiresHttpsOrLocalhost() {
+        assertTrue(CoachConfigStore.isValidEndpointUrl("https://dayflow-coach.workers.dev"))
+        assertTrue(CoachConfigStore.isValidEndpointUrl("http://localhost:8787"))
+        assertTrue(CoachConfigStore.isValidEndpointUrl("http://10.0.2.2:8787"))
+        assertFalse(CoachConfigStore.isValidEndpointUrl("http://insecure.example.com"))
+        assertFalse(CoachConfigStore.isValidEndpointUrl("not-a-url"))
+        assertFalse(CoachConfigStore.isValidEndpointUrl(""))
+    }
+
+    @Test
+    fun extractSuggestedTasksParsesAndClampsActionItems() {
+        val reply = """
+            Here is your focused plan for today:
+            - [25m] **Draft architecture spec**
+            * [45 mins] Review pull requests
+            3) [5m] Quick inbox triage
+            - [25m] Draft architecture spec
+            - [90m] Deep coding sprint
+            - [30m] Evening reflection
+        """.trimIndent()
+
+        val extracted = AiCoachViewModel.extractSuggestedTasks(reply)
+        assertEquals(4, extracted.size)
+        assertEquals("Draft architecture spec", extracted[0].title)
+        assertEquals(25, extracted[0].durationMinutes)
+        assertEquals("Review pull requests", extracted[1].title)
+        assertEquals(45, extracted[1].durationMinutes)
+        assertEquals("Quick inbox triage", extracted[2].title)
+        assertEquals(10, extracted[2].durationMinutes) // clamped from 5 -> 10
+        assertEquals("Deep coding sprint", extracted[3].title)
+        assertEquals(90, extracted[3].durationMinutes)
+    }
+
+    @Test
+    fun errorFormattingProducesHelpfulActionableMessages() {
+        assertTrue(
+            AiCoachViewModel.formatCoachErrorMessage("Unable to resolve host dashscope")
+                .contains("Offline or unreachable", ignoreCase = true)
+        )
+        assertTrue(
+            AiCoachViewModel.formatCoachErrorMessage("")
+                .contains("Unable to reach AI Coach", ignoreCase = true)
+        )
+        assertTrue(QwenStreamClient.formatHttpError(401, "").contains("401"))
+        assertTrue(QwenStreamClient.formatHttpError(429, "").contains("429"))
+        assertTrue(QwenStreamClient.formatHttpError(503, "").contains("503"))
     }
 }

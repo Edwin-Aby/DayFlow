@@ -1,8 +1,20 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -69,13 +81,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,6 +143,8 @@ fun FocusScreen(
             todayPendingTasks.firstOrNull { it.id == id }
         }
     }
+    var zenModeEnabled by rememberSaveable { mutableStateOf(false) }
+    val isZenActive = focusTimerState != null && zenModeEnabled
 
     Box(
         modifier = modifier
@@ -196,6 +213,8 @@ fun FocusScreen(
                     timerState = focusTimerState,
                     dashboardState = dashboardState,
                     selectedTask = selectedTask,
+                    zenModeEnabled = zenModeEnabled,
+                    onToggleZenMode = { zenModeEnabled = !zenModeEnabled },
                     onSelectPreset = onSelectPreset,
                     onIntentionChange = onIntentionChange,
                     onClearLinkedTask = { onSelectLinkedTask(null) },
@@ -208,142 +227,172 @@ fun FocusScreen(
             }
 
             item(key = "focus_goal_card") {
-                FocusGoalStatsCard(
-                    dashboardState = dashboardState,
-                    onToggleSoundChime = onToggleSoundChime,
-                    onGoalMinutesChange = onGoalMinutesChange
-                )
+                AnimatedVisibility(
+                    visible = !isZenActive,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(180)) + shrinkVertically()
+                ) {
+                    FocusGoalStatsCard(
+                        dashboardState = dashboardState,
+                        onToggleSoundChime = onToggleSoundChime,
+                        onGoalMinutesChange = onGoalMinutesChange
+                    )
+                }
             }
 
             item(key = "breathing_reset") {
-                BoxBreathingResetCard()
+                AnimatedVisibility(
+                    visible = !isZenActive,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(180)) + shrinkVertically()
+                ) {
+                    BoxBreathingResetCard()
+                }
             }
 
             item(key = "queue_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                AnimatedVisibility(
+                    visible = !isZenActive,
+                    enter = fadeIn(tween(220)) + expandVertically(),
+                    exit = fadeOut(tween(180)) + shrinkVertically()
                 ) {
-                    Text(
-                        text = "Today's Focus Queue",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "${todayPendingTasks.size} pending",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Today's Focus Queue",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "${todayPendingTasks.size} pending",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
             if (todayPendingTasks.isEmpty()) {
                 item(key = "queue_empty") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                    AnimatedVisibility(
+                        visible = !isZenActive,
+                        enter = fadeIn(tween(220)) + expandVertically(),
+                        exit = fadeOut(tween(180)) + shrinkVertically()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SelfImprovement,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Your task queue is clear today",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Use any Pomodoro preset above for untethered deep work.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SelfImprovement,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Your task queue is clear today",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Use any Pomodoro preset above for untethered deep work.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 items(todayPendingTasks, key = { it.id }) { task ->
-                    val extendedColors = LocalDayFlowColors.current
-                    val catColor = extendedColors.colorFor(task.categoryEnum())
-                    val isLinked = dashboardState.linkedTaskId == task.id ||
-                        focusTimerState?.taskId == task.id
-
-                    Surface(
-                        color = if (isLinked) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(
-                            width = if (isLinked) 1.5.dp else 1.dp,
-                            color = if (isLinked) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable {
-                                if (focusTimerState == null) {
-                                    onSelectLinkedTask(if (isLinked) null else task)
-                                }
-                            }
-                            .testTag("focus_queue_task_${task.id}")
+                    AnimatedVisibility(
+                        visible = !isZenActive,
+                        enter = fadeIn(tween(220)) + expandVertically(),
+                        exit = fadeOut(tween(180)) + shrinkVertically()
                     ) {
-                        Row(
+                        val extendedColors = LocalDayFlowColors.current
+                        val catColor = extendedColors.colorFor(task.categoryEnum())
+                        val isLinked = dashboardState.linkedTaskId == task.id ||
+                            focusTimerState?.taskId == task.id
+
+                        Surface(
+                            color = if (isLinked) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(
+                                width = if (isLinked) 1.5.dp else 1.dp,
+                                color = if (isLinked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable {
+                                    if (focusTimerState == null) {
+                                        onSelectLinkedTask(if (isLinked) null else task)
+                                    }
+                                }
+                                .testTag("focus_queue_task_${task.id}")
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(catColor)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = task.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${DateUtils.formatMinutes(task.startMinute.toInt())} • ${DateUtils.formatDuration(task.durationMinutes.toInt())} • ${task.priorityEnum().displayName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            FilledTonalButton(
-                                onClick = { onStartSession(task) },
-                                enabled = focusTimerState == null,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(catColor)
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Focus")
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = task.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${DateUtils.formatMinutes(task.startMinute.toInt())} • ${DateUtils.formatDuration(task.durationMinutes.toInt())} • ${task.priorityEnum().displayName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                FilledTonalButton(
+                                    onClick = { onStartSession(task) },
+                                    enabled = focusTimerState == null,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Focus")
+                                }
                             }
                         }
                     }
@@ -358,6 +407,8 @@ private fun FocusDialCard(
     timerState: FocusTimerState?,
     dashboardState: FocusModeDashboardState,
     selectedTask: ScheduleTask?,
+    zenModeEnabled: Boolean,
+    onToggleZenMode: () -> Unit,
     onSelectPreset: (minutes: Int, label: String, isBreak: Boolean) -> Unit,
     onIntentionChange: (String) -> Unit,
     onClearLinkedTask: () -> Unit,
@@ -381,9 +432,31 @@ private fun FocusDialCard(
         label = "focusDialProgress"
     )
 
+    val isTimerRunning = timerState?.isRunning == true
+    val haloTransition = rememberInfiniteTransition(label = "focusHaloTransition")
+    val haloScale by haloTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "focusHaloScale"
+    )
+    val haloAlpha by haloTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "focusHaloAlpha"
+    )
+
     val mins = activeRemaining / 60
     val secs = activeRemaining % 60
-    val formattedCountdown = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val minsText = String.format(Locale.US, "%02d", mins)
+    val secsText = String.format(Locale.US, "%02d", secs)
 
     val ringColor = if (timerState?.isBreak == true || (timerState == null && dashboardState.isBreakMode)) {
         MaterialTheme.colorScheme.secondary
@@ -421,31 +494,75 @@ private fun FocusDialCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Surface(
-                    color = ringColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(50.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = when {
-                            timerState == null -> selectedTask?.let { "LINKED TASK • ${it.title}" }
-                                ?: dashboardState.selectedModeLabel.uppercase()
-                            timerState.isRunning -> "${timerState.modeLabel.uppercase()} • ACTIVE"
-                            timerState.remainingSeconds == 0 -> "SESSION COMPLETE"
-                            else -> "${timerState.modeLabel.uppercase()} • PAUSED"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ringColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                    Surface(
+                        color = ringColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(50.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = when {
+                                timerState == null -> selectedTask?.let { "LINKED TASK • ${it.title}" }
+                                    ?: dashboardState.selectedModeLabel.uppercase()
+                                timerState.isRunning -> "${timerState.modeLabel.uppercase()} • ACTIVE"
+                                timerState.remainingSeconds == 0 -> "SESSION COMPLETE"
+                                else -> "${timerState.modeLabel.uppercase()} • PAUSED"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ringColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    if (timerState != null) {
+                        Spacer(Modifier.width(8.dp))
+                        FilterChip(
+                            selected = zenModeEnabled,
+                            onClick = onToggleZenMode,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.SelfImprovement,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Zen") },
+                            modifier = Modifier.testTag("focus_zen_mode_chip")
+                        )
+                    }
                 }
 
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(204.dp)
+                    modifier = Modifier.size(216.dp)
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (isTimerRunning) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = haloScale
+                                    scaleY = haloScale
+                                }
+                                .background(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            ringColor.copy(alpha = haloAlpha),
+                                            ringColor.copy(alpha = haloAlpha * 0.35f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+                    Canvas(modifier = Modifier.size(204.dp)) {
                         val strokeWidth = 14.dp.toPx()
                         drawArc(
                             color = trackColor,
@@ -463,14 +580,50 @@ private fun FocusDialCard(
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = formattedCountdown,
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedContent(
+                                targetState = minsText,
+                                transitionSpec = {
+                                    (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180))) togetherWith
+                                        (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(140)))
+                                },
+                                label = "timerMinutesRoll"
+                            ) { value ->
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = ":",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            AnimatedContent(
+                                targetState = secsText,
+                                transitionSpec = {
+                                    (slideInVertically(tween(160)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                                        (slideOutVertically(tween(120)) { -it / 2 } + fadeOut(tween(120)))
+                                },
+                                label = "timerSecondsRoll"
+                            ) { value ->
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.displayMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                         Text(
                             text = timerState?.taskTitle ?: selectedTask?.title ?: "Stay in flow",
                             style = MaterialTheme.typography.labelMedium,

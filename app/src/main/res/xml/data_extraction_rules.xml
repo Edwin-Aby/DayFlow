@@ -2,12 +2,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="dayflow_auth_session.xml" />
+        <exclude domain="sharedpref" path="dayflow_coach_prefs.xml" />
         <exclude domain="database" path="dayflow.db" />
         <exclude domain="database" path="dayflow.db-wal" />
         <exclude domain="database" path="dayflow.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="dayflow_auth_session.xml" />
+        <exclude domain="sharedpref" path="dayflow_coach_prefs.xml" />
         <exclude domain="database" path="dayflow.db" />
         <exclude domain="database" path="dayflow.db-wal" />
         <exclude domain="database" path="dayflow.db-shm" />

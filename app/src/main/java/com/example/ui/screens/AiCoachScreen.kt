@@ -1,6 +1,16 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -28,13 +38,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VoiceChat
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,20 +73,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ai.CoachConnectionMode
 import com.example.viewmodel.AiCoachScreenState
 import com.example.viewmodel.ChatAuthor
 import com.example.viewmodel.CoachChatMessage
 import com.example.viewmodel.CoachChatUiState
 import com.example.viewmodel.CoachRole
+import com.example.viewmodel.CoachSuggestedTask
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,6 +100,7 @@ fun AiCoachScreen(
     onToggleTheme: () -> Unit,
     onSelectRole: (CoachRole) -> Unit,
     onSendMessage: (String) -> Unit,
+    onApplySuggestedTask: (messageId: String, suggestionIndex: Int, suggestion: CoachSuggestedTask) -> Unit,
     onClearChat: () -> Unit,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
@@ -109,13 +132,13 @@ fun AiCoachScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 8.dp),
+                    .padding(top = 12.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AI PRODUCTIVITY ASSISTANT",
+                        text = "FREE QWEN PRODUCTIVITY COACH",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -154,13 +177,76 @@ fun AiCoachScreen(
                     }
                     IconButton(
                         onClick = onOpenProfile,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("coach_settings_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "Reminders and account",
+                            contentDescription = "Coach connection and account",
                             tint = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+            }
+
+            // Connection Mode Status Pill
+            val cfg = uiState.connectionConfig
+            Surface(
+                color = if (cfg.isReady) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = when (cfg.activeMode) {
+                                CoachConnectionMode.PROXY -> Icons.Rounded.CloudDone
+                                CoachConnectionMode.BYOK -> Icons.Rounded.Key
+                                CoachConnectionMode.UNCONFIGURED -> Icons.Rounded.CloudOff
+                            },
+                            contentDescription = null,
+                            tint = if (cfg.isReady) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.secondary
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = cfg.activeEndpointSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    TextButton(
+                        onClick = onOpenProfile,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("coach_configure_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (cfg.isReady) "Configure" else "Connect Free")
                     }
                 }
             }
@@ -206,7 +292,8 @@ fun AiCoachScreen(
 
             // Error banner if last request failed
             AnimatedVisibility(visible = uiState.status is CoachChatUiState.Error) {
-                val errMsg = (uiState.status as? CoachChatUiState.Error)?.message ?: ""
+                val errState = uiState.status as? CoachChatUiState.Error
+                val errMsg = errState?.message ?: ""
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = MaterialTheme.shapes.medium,
@@ -226,7 +313,11 @@ fun AiCoachScreen(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.weight(1f)
                         )
-                        if (!uiState.lastFailedPrompt.isNullOrBlank()) {
+                        if (errState?.isConfigurationIssue == true) {
+                            TextButton(onClick = onOpenProfile) {
+                                Text("Setup")
+                            }
+                        } else if (!uiState.lastFailedPrompt.isNullOrBlank()) {
                             TextButton(
                                 onClick = { onSendMessage(uiState.lastFailedPrompt) }
                             ) {
@@ -253,6 +344,8 @@ fun AiCoachScreen(
                 ) {
                     CoachWelcomeCard(
                         role = uiState.selectedRole,
+                        isReady = cfg.isReady,
+                        onSetupClick = onOpenProfile,
                         onPromptClick = { prompt ->
                             onSendMessage(prompt)
                         }
@@ -268,7 +361,12 @@ fun AiCoachScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(uiState.messages, key = { it.id }) { message ->
-                        ChatBubble(message = message)
+                        AnimatedChatBubble(
+                            message = message,
+                            onApplySuggestion = { idx, suggestion ->
+                                onApplySuggestedTask(message.id, idx, suggestion)
+                            }
+                        )
                     }
                 }
             }
@@ -349,6 +447,8 @@ fun AiCoachScreen(
 @Composable
 private fun CoachWelcomeCard(
     role: CoachRole,
+    isReady: Boolean,
+    onSetupClick: () -> Unit,
     onPromptClick: (String) -> Unit
 ) {
     val starterPrompts = listOf(
@@ -373,7 +473,7 @@ private fun CoachWelcomeCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                             MaterialTheme.colorScheme.surfaceContainerLow
                         )
                     )
@@ -399,17 +499,40 @@ private fun CoachWelcomeCard(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "${role.displayName} Ready",
+                    text = if (isReady) "${role.displayName} Ready" else "Connect Free Qwen Coach",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Powered by Gemini (${role.modelName}) with live awareness of today's tasks and daily habit streaks.",
+                    text = if (isReady) {
+                        "Powered by ${role.modelBadge} with live awareness of today's tasks, streaks, and one-tap schedule apply."
+                    } else {
+                        "Paste your free Cloudflare Proxy URL (zero key on device) or add your own Qwen / OpenRouter / Groq key in Preferences."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
+
+                if (!isReady) {
+                    Button(
+                        onClick = onSetupClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("coach_welcome_setup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Connect Proxy or API Key")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -426,68 +549,169 @@ private fun CoachWelcomeCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChatBubble(message: CoachChatMessage) {
-    val isUser = message.author == ChatAuthor.USER
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+private fun AnimatedChatBubble(
+    message: CoachChatMessage,
+    onApplySuggestion: (Int, CoachSuggestedTask) -> Unit
+) {
+    var visible by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(message.id) {
+        visible = true
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(
+            initialOffsetY = { it / 3 },
+            animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy)
+        ) + scaleIn(initialScale = 0.96f) + fadeIn(animationSpec = tween(200))
     ) {
-        Surface(
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-            contentColor = if (isUser) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 18.dp
-            ),
-            border = if (!isUser) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .padding(
-                    start = if (isUser) 40.dp else 0.dp,
-                    end = if (isUser) 0.dp else 32.dp
-                )
+        val isUser = message.author == ChatAuthor.USER
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (!isUser && message.roleLabel.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
+            Surface(
+                color = if (isUser) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                contentColor = if (isUser) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                shape = RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomStart = if (isUser) 18.dp else 4.dp,
+                    bottomEnd = if (isUser) 4.dp else 18.dp
+                ),
+                border = if (!isUser) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .padding(
+                        start = if (isUser) 40.dp else 0.dp,
+                        end = if (isUser) 0.dp else 32.dp
+                    )
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    if (!isUser && message.roleLabel.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = message.roleLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (message.text.isBlank() && message.isStreaming) {
+                        PulsingThinkingDots()
+                    } else {
                         Text(
-                            text = message.roleLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
-                Text(
-                    text = if (message.text.isBlank() && message.isStreaming) {
-                        "Thinking..."
-                    } else {
-                        message.text
-                    },
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            }
+
+            if (!isUser && !message.isStreaming && message.suggestedTasks.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(end = 24.dp)
+                ) {
+                    message.suggestedTasks.forEachIndexed { idx, suggestion ->
+                        AssistChip(
+                            onClick = {
+                                if (!suggestion.applied) {
+                                    onApplySuggestion(idx, suggestion)
+                                }
+                            },
+                            enabled = !suggestion.applied,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (suggestion.applied) {
+                                        Icons.Rounded.Check
+                                    } else {
+                                        Icons.Rounded.AddTask
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (suggestion.applied) {
+                                        "Added: ${suggestion.title}"
+                                    } else {
+                                        "Apply (${suggestion.durationMinutes}m): ${suggestion.title}"
+                                    },
+                                    maxLines = 1
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = if (suggestion.applied) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                }
+                            ),
+                            modifier = Modifier.testTag("coach_apply_suggestion_$idx")
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun PulsingThinkingDots() {
+    val infiniteTransition = rememberInfiniteTransition(label = "coachThinking")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.padding(vertical = 4.dp)
+    ) {
+        listOf(0, 140, 280).forEach { delayMs ->
+            val alpha by infiniteTransition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 550, delayMillis = delayMs),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "thinkingDot$delayMs"
+            )
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .alpha(alpha)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "Thinking…",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
