@@ -50,7 +50,7 @@ jobs:
             --tests "com.example.RewardAndSearchTest" \
             --tests "com.example.PasswordHasherTest" \
             --tests "com.example.TaskViewModelTest" \
-            --tests "com.example.AiCoachErrorHandlingTest"
+            --tests "com.example.AiCoachErrorHandlingTest" \n            --tests "com.example.ExampleRobolectricTest"
 
       - name: Build DayFlow APK
         env:

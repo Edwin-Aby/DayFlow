@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -120,7 +121,8 @@ fun SummaryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    // weight(1f): let the title wrap instead of squeezing the trailing action buttons.
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "LAST 7 DAYS",
                             style = MaterialTheme.typography.labelSmall,
@@ -325,7 +327,7 @@ private fun KpiStatCard(
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = iconTint.copy(alpha = 0.55f)),
@@ -407,7 +409,7 @@ private fun WeeklyProductivityTrendCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
@@ -726,7 +728,7 @@ private fun CategoryBreakdownCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
@@ -889,7 +891,7 @@ private fun PriorityCompletionCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),

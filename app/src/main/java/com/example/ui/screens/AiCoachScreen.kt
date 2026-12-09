@@ -83,6 +83,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -377,7 +378,7 @@ fun AiCoachScreen(
 
             // Liquid Lens Composer Bar
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.82f else 0.90f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.82f else 0.90f).compositeOver(MaterialTheme.colorScheme.background),
                 shape = RoundedCornerShape(26.dp),
                 border = liquidLensBorder(isDarkTheme = isDarkTheme),
                 shadowElevation = 6.dp,
@@ -470,7 +471,7 @@ private fun CoachWelcomeCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
@@ -587,7 +588,7 @@ private fun AnimatedChatBubble(
                 color = if (isUser) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.90f)
+                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.90f).compositeOver(MaterialTheme.colorScheme.background)
                 },
                 contentColor = if (isUser) {
                     MaterialTheme.colorScheme.onPrimary

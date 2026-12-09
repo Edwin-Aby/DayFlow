@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -345,7 +347,7 @@ fun RewardShowcaseCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = extendedColors.streakAmber.copy(alpha = 0.6f)),
@@ -469,12 +471,15 @@ fun RewardShowcaseCard(
 
             Spacer(Modifier.height(12.dp))
 
+            // Two even columns that fill the card width on any screen size.
             FlowRow(
+                maxItemsInEachRow = 2,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 rewardSummary.badges.forEach { badge ->
-                    BadgeTile(badge = badge)
+                    BadgeTile(badge = badge, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -482,7 +487,7 @@ fun RewardShowcaseCard(
 }
 
 @Composable
-private fun BadgeTile(badge: RewardBadge) {
+private fun BadgeTile(badge: RewardBadge, modifier: Modifier = Modifier) {
     val extendedColors = LocalDayFlowColors.current
     val tierColor = when (badge.tier) {
         BadgeTier.BRONZE -> extendedColors.badgeBronze
@@ -502,8 +507,8 @@ private fun BadgeTile(badge: RewardBadge) {
             1.dp,
             if (badge.unlocked) tierColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = Modifier
-            .width(154.dp)
+        modifier = modifier
+            .fillMaxHeight()
             .testTag("badge_${badge.id}")
     ) {
         Column(modifier = Modifier.padding(10.dp)) {

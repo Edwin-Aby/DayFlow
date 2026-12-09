@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,15 +101,22 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -175,13 +183,23 @@ fun ScheduleScreen(
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayKey = remember { DateUtils.todayKey() }
+    // Wall clock that ticks on each minute boundary so the NOW marker, the "upcoming" highlight
+    // and "today" stay correct while the screen stays open (including across midnight).
+    var clockMinuteTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = Calendar.getInstance()
+            delay(60_000L - (cal.get(Calendar.SECOND) * 1_000L + cal.get(Calendar.MILLISECOND)))
+            clockMinuteTick++
+        }
+    }
+    val todayKey = remember(clockMinuteTick) { DateUtils.todayKey() }
     val weekDays = remember(uiState.selectedDateKey) {
         DateUtils.weekDayKeys(uiState.selectedDateKey)
     }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val nowMinute = remember(uiState.selectedDateKey) {
+    val nowMinute = remember(uiState.selectedDateKey, clockMinuteTick) {
         val cal = Calendar.getInstance()
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
@@ -299,15 +317,19 @@ fun ScheduleScreen(
                 )
             }
 
-            item(key = "filters") {
-                ScheduleFilterSection(
-                    selectedCategory = uiState.selectedCategory,
-                    selectedPriority = uiState.selectedPriority,
-                    hasSearch = uiState.searchQuery.isNotBlank(),
-                    onSelectCategory = onSelectCategory,
-                    onSelectPriority = onSelectPriority,
-                    onClearFilters = onClearFilters
-                )
+            // Filters are noise on an empty day; keep them while any filter is active so it can be cleared.
+            val hasActiveFilter = uiState.selectedCategory != null || uiState.selectedPriority != null
+            if (uiState.allDayTaskCount > 0 || hasActiveFilter) {
+                item(key = "filters") {
+                    ScheduleFilterSection(
+                        selectedCategory = uiState.selectedCategory,
+                        selectedPriority = uiState.selectedPriority,
+                        hasSearch = uiState.searchQuery.isNotBlank(),
+                        onSelectCategory = onSelectCategory,
+                        onSelectPriority = onSelectPriority,
+                        onClearFilters = onClearFilters
+                    )
+                }
             }
 
             if (uiState.errorMessage != null) {
@@ -701,9 +723,9 @@ private fun GlobalSearchSection(
             ) {
                 Text(
                     text = if (isGlobalSearchActive) {
-                        "$matchCount matches across all dates"
+                        "$matchCount ${if (matchCount == 1) "match" else "matches"} across all dates"
                     } else {
-                        "$matchCount matches on selected day"
+                        "$matchCount ${if (matchCount == 1) "match" else "matches"} on selected day"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
@@ -1025,8 +1047,8 @@ private fun DayStripPill(
     val containerColor by animateColorAsState(
         targetValue = when {
             isSelected -> MaterialTheme.colorScheme.primary
-            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
-            else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.76f else 0.84f)
+            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f).compositeOver(MaterialTheme.colorScheme.background)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.76f else 0.84f).compositeOver(MaterialTheme.colorScheme.background)
         },
         label = "dayPillBg"
     )
@@ -1124,7 +1146,7 @@ private fun DayMomentumCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
@@ -1484,9 +1506,9 @@ private fun TaskTimelineRow(
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(
                 containerColor = when {
-                    isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.36f)
-                    task.completed -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.72f else 0.80f)
-                    else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+                    isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.36f).compositeOver(MaterialTheme.colorScheme.background)
+                    task.completed -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.72f else 0.80f).compositeOver(MaterialTheme.colorScheme.background)
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
                 }
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = if (task.completed) 0.dp else 3.dp),
@@ -1509,6 +1531,8 @@ private fun TaskTimelineRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Intrinsic height so the category stripe's fillMaxHeight() has a height to fill.
+                    .height(IntrinsicSize.Min)
                     .liquidOpticalSheen(isDarkTheme = isDarkTheme)
             ) {
                 Box(
@@ -1647,12 +1671,15 @@ private fun TaskTimelineRow(
 
                     Spacer(Modifier.height(8.dp))
 
-                    Row(
+                    // FlowRow: on narrow phones the actions wrap below the time/reminder info
+                    // instead of crushing the Focus button into an unreadable sliver.
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
+                            modifier = Modifier.align(Alignment.CenterVertically),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -1690,6 +1717,7 @@ private fun TaskTimelineRow(
                         }
 
                         Row(
+                            modifier = Modifier.align(Alignment.CenterVertically),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1789,7 +1817,18 @@ private fun TaskTimelineRow(
                         .padding(end = 6.dp, top = 6.dp)
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onToggleComplete)
+                        .clickable(
+                            onClickLabel = if (task.completed) "Reopen task" else "Complete task",
+                            role = Role.Checkbox,
+                            onClick = onToggleComplete
+                        )
+                        .semantics {
+                            contentDescription = if (task.completed) {
+                                "Completed: ${task.title}"
+                            } else {
+                                "Mark ${task.title} complete"
+                            }
+                        }
                         .testTag("toggle_task_${task.id}")
                 ) {
                     val circleBg by animateColorAsState(
@@ -1873,7 +1912,7 @@ private fun RecentTodoHistoryCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${recentTasks.size} completed tasks logged",
+                            text = "${recentTasks.size} completed ${if (recentTasks.size == 1) "task" else "tasks"} logged",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -2,6 +2,12 @@
 
 > **Shape your day with clarity.** DayFlow is a Material Design 3 Android productivity app built with **Kotlin** and **Jetpack Compose** that blends animated chronological time-blocking (`TaskViewModel`), a dedicated **Focus Sanctuary** (`FocusScreen`) with Zen Mode and box breathing, global `#tag` search, local alarm reminders, recurring habit streaks, gamified Flow Points & celebrations, animated weekly analytics, and a **Free Streaming Qwen AI Coach** (Cloudflare Worker proxy + optional personal BYOK key).
 
+## Screenshots
+
+| Schedule (light) | Schedule (dark) | Focus Sanctuary | Rewards & Badges | AI Coach |
+|---|---|---|---|---|
+| ![Schedule light](docs/screenshots/schedule-light.jpg) | ![Schedule dark](docs/screenshots/schedule-dark.jpg) | ![Focus](docs/screenshots/focus-light.jpg) | ![Summary](docs/screenshots/summary-dark.jpg) | ![Coach](docs/screenshots/coach-dark.jpg) |
+
 ---
 
 ## Quick Start & Sample Login

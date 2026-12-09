@@ -98,10 +98,13 @@ val DayFlowTypography = Typography(
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
+    // Mono is reserved for numerals (timer, points) via JetBrainsMonoFontFamily at call sites;
+    // labels such as nav tabs and day names read better in the UI sans.
     labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = PlusJakartaSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
     )
 )
