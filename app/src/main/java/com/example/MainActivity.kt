@@ -110,6 +110,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.example.ui.screens.TodayOverview
 import com.example.widget.DayFlowWidget
 import com.example.ui.screens.TodayScreen
@@ -255,6 +262,7 @@ fun AppContent(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) // WindowInsets.isImeVisible
 @Composable
 private fun DayFlowMainScreen(
     session: LocalUserSession,
@@ -333,13 +341,14 @@ private fun DayFlowMainScreen(
 
     LaunchedEffect(taskViewModel) {
         taskViewModel.feedbackEvents.collect { event ->
+            val hasUndo = event.canUndoDelete || event.undo != null
             val result = snackbarHostState.showSnackbar(
                 message = event.message,
-                actionLabel = if (event.canUndoDelete) "Undo" else null,
-                duration = if (event.canUndoDelete) SnackbarDuration.Long else SnackbarDuration.Short
+                actionLabel = if (hasUndo) "Undo" else null,
+                duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short
             )
-            if (result == SnackbarResult.ActionPerformed && event.canUndoDelete) {
-                taskViewModel.undoDeleteTask()
+            if (result == SnackbarResult.ActionPerformed) {
+                if (event.canUndoDelete) taskViewModel.undoDeleteTask() else event.undo?.invoke()
             }
         }
     }
@@ -410,7 +419,7 @@ private fun DayFlowMainScreen(
             todayKey = today,
             nowMinute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE),
             todayTasks = currentTasks.filter { it.dateKey == today },
-            overdueCount = currentTasks.count { !it.completed && it.dateKey < today },
+            overdueCount = currentTasks.count { !it.completed && it.dateKey < today && !it.isRecurring },
             habits = currentHabits,
             focusedMinutesToday = focusDashboardState.focusedMinutesToday,
             focusGoalMinutes = focusDashboardState.dailyGoalMinutes,
@@ -466,29 +475,30 @@ private fun DayFlowMainScreen(
         )
     )
 
-    Box(
+    // Liquid Lens: everything below the floating bar is the blur source; the bar blurs it.
+    val hazeState = remember { HazeState() }
+    val imeVisible = WindowInsets.isImeVisible
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        AmbientLiquidBackdrop(isDarkTheme = isDarkTheme)
+        val useRail = maxWidth >= 600.dp
+        // Space the floating bar occupies, so the + button and snackbars sit above it.
+        val barClearance = if (useRail || imeVisible) 0.dp else 84.dp
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            AmbientLiquidBackdrop(isDarkTheme = isDarkTheme, hour = remember(clockTick) {
+                java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            })
 
             Scaffold(
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!useRail) {
-                        LiquidLensFloatingNavBar(
-                            items = navItems,
-                            selectedIndex = selectedTab.ordinal,
-                            isDarkTheme = isDarkTheme,
-                            onSelect = { idx -> selectTab(DayFlowTab.entries[idx]) }
-                        )
-                    }
+                // Content runs under the floating bar (lists pad their own bottom) so the glass has something to blur.
+                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = barClearance))
                 },
                 floatingActionButton = {
                     AnimatedVisibility(
@@ -519,6 +529,7 @@ private fun DayFlowMainScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
+                                .padding(bottom = barClearance)
                                 .bounceScale(fabInteraction, pressedScale = 0.90f)
                                 .testTag("fab_add")
                         ) {
@@ -585,7 +596,15 @@ private fun DayFlowMainScreen(
                                     },
                                     onToggleTask = { task ->
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        taskViewModel.toggleTaskCompletion(task)
+                                        taskViewModel.toggleTaskWithUndo(task)
+                                    },
+                                    onSnooze = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.snoozeTask(task)
+                                    },
+                                    onDeferTomorrow = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.rescheduleTaskToTomorrow(task)
                                     },
                                     onEditTask = { task ->
                                         editingTask = task
@@ -762,6 +781,21 @@ private fun DayFlowMainScreen(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = !useRail && !imeVisible && !showSummary,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            LiquidLensFloatingNavBar(
+                items = navItems,
+                selectedIndex = selectedTab.ordinal,
+                isDarkTheme = isDarkTheme,
+                onSelect = { idx -> selectTab(DayFlowTab.entries[idx]) },
+                hazeState = hazeState
+            )
         }
 
         // Progress & badges opens as a full page from Today (keeps the bottom bar to 5 clear tabs).

@@ -35,7 +35,9 @@ import java.util.Calendar
 
 data class TaskFeedbackEvent(
     val message: String,
-    val canUndoDelete: Boolean = false
+    val canUndoDelete: Boolean = false,
+    /** Optional undo for non-delete actions (complete, snooze, defer). */
+    val undo: (() -> Unit)? = null
 )
 
 class TaskViewModel(
@@ -125,7 +127,7 @@ class TaskViewModel(
                     .groupingBy { it.dateKey }
                     .eachCount()
 
-                val overduePendingCount = allTasks.count { !it.completed && it.dateKey < todayKey }
+                val overduePendingCount = allTasks.count { !it.completed && it.dateKey < todayKey && !it.isRecurring }
 
                 val allTags = allTasks
                     .flatMap { it.tags }
@@ -371,6 +373,56 @@ class TaskViewModel(
         return true
     }
 
+    /** Complete/reopen with an Undo snackbar (used from Today, swipes and the Up next card). */
+    fun toggleTaskWithUndo(task: ScheduleTask) {
+        viewModelScope.launch {
+            repository.toggleTaskCompletion(currentUserId, task.id, !task.completed)
+                .onSuccess {
+                    _feedbackEvents.tryEmit(
+                        TaskFeedbackEvent(
+                            message = if (task.completed) "Reopened \"${task.title}\"" else "Done: ${task.title}",
+                            undo = { viewModelScope.launch { repository.toggleTaskCompletion(currentUserId, task.id, task.completed) } }
+                        )
+                    )
+                }
+                .onFailure { err -> _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Failed to update task")) }
+        }
+    }
+
+    /** Push a task later today by [minutes] (keeps duration; clamps to the end of the day). */
+    fun snoozeTask(task: ScheduleTask, minutes: Int = 15) {
+        val duration = task.durationMinutes.coerceIn(5L, 1440L)
+        val newStart = (task.startMinute + minutes).coerceAtMost(1440L - duration).coerceAtLeast(0L)
+        if (newStart == task.startMinute) {
+            _feedbackEvents.tryEmit(TaskFeedbackEvent("No room later today. Try moving it to tomorrow."))
+            return
+        }
+        viewModelScope.launch {
+            repository.updateTask(
+                userId = currentUserId, taskId = task.id, title = task.title, notes = task.notes,
+                dateKey = task.dateKey, startMinute = newStart, durationMinutes = duration,
+                category = task.categoryEnum(), priority = task.priorityEnum(), completed = task.completed,
+                reminderOption = task.reminderEnum(), tags = task.tags
+            ).onSuccess {
+                _feedbackEvents.tryEmit(
+                    TaskFeedbackEvent(
+                        message = "Snoozed to ${DateUtils.formatMinutes(newStart.toInt())}",
+                        undo = {
+                            viewModelScope.launch {
+                                repository.updateTask(
+                                    userId = currentUserId, taskId = task.id, title = task.title, notes = task.notes,
+                                    dateKey = task.dateKey, startMinute = task.startMinute, durationMinutes = duration,
+                                    category = task.categoryEnum(), priority = task.priorityEnum(), completed = task.completed,
+                                    reminderOption = task.reminderEnum(), tags = task.tags
+                                )
+                            }
+                        }
+                    )
+                )
+            }.onFailure { err -> _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Could not snooze")) }
+        }
+    }
+
     fun toggleTaskCompletion(task: ScheduleTask) {
         viewModelScope.launch {
             repository.toggleTaskCompletion(
@@ -517,7 +569,7 @@ class TaskViewModel(
     fun rescheduleAllOverdueToToday() {
         val today = DateUtils.todayKey()
         val overdueIds = currentTasksSnapshot.value
-            .filter { !it.completed && it.dateKey < today }
+            .filter { !it.completed && it.dateKey < today && !it.isRecurring } // missed repeats stay as history
             .map { it.id }
         if (overdueIds.isEmpty()) return
 

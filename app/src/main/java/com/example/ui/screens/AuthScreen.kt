@@ -100,7 +100,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import kotlinx.coroutines.launch
 
@@ -842,7 +842,7 @@ fun AuthScreen(
                         Text(
                             text = keyText,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = NumeralFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

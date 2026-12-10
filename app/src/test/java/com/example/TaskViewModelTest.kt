@@ -249,6 +249,13 @@ internal class FakeTaskDao : TaskDao {
     override suspend fun findForeignIds(ids: List<String>, userId: String): List<String> =
         store.value.filter { it.id in ids && it.userId != userId }.map { it.id }
 
+    override suspend fun countSeriesOnDate(userId: String, seriesId: String, dateKey: String, excludeId: String): Int =
+        store.value.count { it.userId == userId && it.seriesId == seriesId && it.dateKey == dateKey && it.id != excludeId }
+
+    override suspend fun deleteByIds(userId: String, ids: List<String>) {
+        store.value = store.value.filterNot { it.userId == userId && it.id in ids }
+    }
+
     override suspend fun endSeries(userId: String, seriesId: String) {
         store.value = store.value.map { if (it.userId == userId && it.seriesId == seriesId) it.copy(recurrence = "NONE") else it }
     }

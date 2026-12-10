@@ -144,7 +144,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
 import com.example.viewmodel.DayScheduleUiState
@@ -812,7 +812,7 @@ private fun ActiveFocusTimerCard(
                 Text(
                     text = timeText,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = NumeralFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1230,7 +1230,7 @@ private fun DayMomentumCard(
                             Text(
                                 text = "${(progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = NumeralFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.primary
@@ -1479,7 +1479,7 @@ private fun TaskTimelineRow(
             Text(
                 text = DateUtils.formatMinutesShort24(task.startMinute.toInt()),
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = JetBrainsMonoFontFamily
+                    fontFamily = NumeralFontFamily
                 ),
                 color = if (task.completed) {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -1615,7 +1615,7 @@ private fun TaskTimelineRow(
                             Text(
                                 text = "+${pointValue}p",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily
+                                    fontFamily = NumeralFontFamily
                                 ),
                                 color = extendedColors.streakAmber,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -1997,7 +1997,7 @@ private fun RecentTodoHistoryCard(
                                     Text(
                                         text = "+$pts",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontFamily = NumeralFontFamily,
                                             fontWeight = FontWeight.Bold
                                         ),
                                         color = extendedColors.streakAmber,

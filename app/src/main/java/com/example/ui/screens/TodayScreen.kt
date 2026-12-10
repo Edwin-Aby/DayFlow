@@ -1,6 +1,33 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import com.example.ui.components.auroraColorsFor
+import kotlinx.coroutines.delay
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -118,7 +145,9 @@ fun TodayScreen(
     onOpenProgress: () -> Unit,
     onOpenPlanner: () -> Unit,
     onAddHabit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSnooze: (ScheduleTask) -> Unit = {},
+    onDeferTomorrow: (ScheduleTask) -> Unit = {}
 ) {
     LazyColumn(
         modifier = modifier
@@ -129,37 +158,41 @@ fun TodayScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "header") {
-            TodayHeader(overview, isDarkTheme, onToggleTheme, onOpenProfile)
+            Box(Modifier.staggerIn(0)) { TodayHeader(overview, isDarkTheme, onToggleTheme, onOpenProfile) }
         }
         item(key = "quick_add") {
-            QuickAddBar(todayKey = overview.todayKey, onQuickAdd = onQuickAdd)
+            Box(Modifier.staggerIn(1)) { QuickAddBar(todayKey = overview.todayKey, onQuickAdd = onQuickAdd) }
         }
         if (overview.overdueCount > 0) {
             item(key = "overdue") {
-                OverdueRow(count = overview.overdueCount, onMove = onMoveOverdueToToday)
+                Box(Modifier.animateItem()) { OverdueRow(count = overview.overdueCount, onMove = onMoveOverdueToToday) }
             }
         }
         item(key = "up_next") {
-            UpNextCard(
-                task = overview.upNext,
-                nowMinute = overview.nowMinute,
-                hasAnyTasksToday = overview.todayTasks.isNotEmpty(),
-                onStartFocus = onStartFocus,
-                onDone = onToggleTask,
-                onOpen = onEditTask,
-                onOpenPlanner = onOpenPlanner
-            )
+            Box(Modifier.staggerIn(2)) {
+                UpNextCard(
+                    task = overview.upNext,
+                    nowMinute = overview.nowMinute,
+                    hasAnyTasksToday = overview.todayTasks.isNotEmpty(),
+                    isDarkTheme = isDarkTheme,
+                    onStartFocus = onStartFocus,
+                    onDone = onToggleTask,
+                    onSnooze = onSnooze,
+                    onOpen = onEditTask,
+                    onOpenPlanner = onOpenPlanner
+                )
+            }
         }
         item(key = "progress") {
-            DayProgressCard(overview = overview, onOpenProgress = onOpenProgress)
+            Box(Modifier.staggerIn(3)) { DayProgressCard(overview = overview, onOpenProgress = onOpenProgress) }
         }
         item(key = "habits") {
-            HabitsStrip(
+            Box(Modifier.staggerIn(4)) { HabitsStrip(
                 habits = overview.habits,
                 todayKey = overview.todayKey,
                 onToggle = onToggleHabit,
                 onAddHabit = onAddHabit
-            )
+            ) }
         }
         val rest = overview.pendingTasks.filter { it.id != overview.upNext?.id }
         val done = overview.todayTasks.filter { it.completed }
@@ -171,11 +204,11 @@ fun TodayScreen(
                     onAction = onOpenPlanner
                 )
             }
-            items(rest, key = { "later_${it.id}" }) { task ->
-                CompactTaskRow(task = task, onToggle = onToggleTask, onOpen = onEditTask)
-            }
-            items(done, key = { "done_${it.id}" }) { task ->
-                CompactTaskRow(task = task, onToggle = onToggleTask, onOpen = onEditTask)
+            // Same key for a task whether pending or done, so completing it animates the move.
+            items(rest + done, key = { "task_${it.id}" }) { task ->
+                Box(Modifier.animateItem()) {
+                    CompactTaskRow(task = task, onToggle = onToggleTask, onOpen = onEditTask, onDefer = onDeferTomorrow)
+                }
             }
         }
     }
@@ -363,101 +396,166 @@ private fun UpNextCard(
     task: ScheduleTask?,
     nowMinute: Int,
     hasAnyTasksToday: Boolean,
+    isDarkTheme: Boolean,
     onStartFocus: (ScheduleTask) -> Unit,
     onDone: (ScheduleTask) -> Unit,
+    onSnooze: (ScheduleTask) -> Unit,
     onOpen: (ScheduleTask) -> Unit,
     onOpenPlanner: () -> Unit
 ) {
-    val colors = LocalDayFlowColors.current
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
+    // Liquid hero: gradient in the same time-of-day colours as the background, with a glass rim.
+    val (c1, c2) = remember(nowMinute / 60, isDarkTheme) { auroraColorsFor(nowMinute / 60, isDarkTheme) }
+    val base = if (isDarkTheme) Color(0xFF0B1020) else Color.White
+    val start1 by animateColorAsState(lerp(c1, base, if (isDarkTheme) 0.50f else 0.30f), tween(900), label = "hero1")
+    val start2 by animateColorAsState(lerp(c2, base, if (isDarkTheme) 0.58f else 0.42f), tween(900), label = "hero2")
+    val fg = if (isDarkTheme) Color.White else Color(0xFF101828)
+    val shape = RoundedCornerShape(28.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 720.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(start1, start2)))
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isDarkTheme) 0.28f else 0.85f), Color.White.copy(alpha = 0.05f))),
+                shape
+            )
             .testTag("up_next_card")
     ) {
-        if (task == null) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    Icons.Rounded.WbSunny,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+        AnimatedContent(
+            targetState = task,
+            contentKey = { it?.id },
+            transitionSpec = {
+                (fadeIn(tween(260)) + slideInVertically(tween(320)) { it / 6 }) togetherWith
+                    (fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 8 })
+            },
+            label = "upNextSwap"
+        ) { current ->
+            if (current == null) {
+                Column(modifier = Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = fg)
+                    Text(
+                        text = if (hasAnyTasksToday) "All done for today" else "Nothing planned yet",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = fg
+                    )
+                    Text(
+                        text = if (hasAnyTasksToday) "Great work. Enjoy the rest of your day." else "Type a task above, or open the planner to block out your day.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = fg.copy(alpha = 0.78f)
+                    )
+                    if (!hasAnyTasksToday) {
+                        TextButton(onClick = onOpenPlanner, contentPadding = PaddingValues(0.dp)) {
+                            Text("Open planner", color = fg)
+                        }
+                    }
+                }
+                return@AnimatedContent
+            }
+            val startMin = current.startMinute.toInt()
+            val endMin = startMin + current.durationMinutes.toInt()
+            val inProgress = nowMinute in startMin until endMin
+            val label = when {
+                inProgress -> "Now · ${endMin - nowMinute} min left"
+                nowMinute < startMin -> "Up next · in ${DateUtils.formatDuration(startMin - nowMinute)}"
+                else -> "Up next · was due ${DateUtils.formatMinutes(startMin)}"
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(current) }
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiveDot(active = inProgress, color = LocalDayFlowColors.current.colorFor(current.categoryEnum()))
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = label, style = MaterialTheme.typography.labelLarge, color = fg.copy(alpha = 0.85f))
+                }
+                Text(
+                    text = current.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = fg,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (hasAnyTasksToday) "All done for today" else "Nothing planned yet",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = if (hasAnyTasksToday) "Great work. Enjoy the rest of your day." else "Type a task above, or open the planner to block out your day.",
+                    text = "${DateUtils.formatMinutes(startMin)} – ${DateUtils.formatMinutes(endMin.coerceAtMost(1439))} · ${current.categoryEnum().displayName}" +
+                        if (current.isRecurring) " · ${current.recurrenceEnum().displayName}" else "",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    color = fg.copy(alpha = 0.78f)
                 )
-                if (!hasAnyTasksToday) {
-                    TextButton(onClick = onOpenPlanner, contentPadding = PaddingValues(0.dp)) { Text("Open planner") }
+                if (inProgress) {
+                    val fraction by animateFloatAsState(
+                        targetValue = ((nowMinute - startMin).toFloat() / (endMin - startMin).coerceAtLeast(1)).coerceIn(0f, 1f),
+                        animationSpec = tween(600),
+                        label = "upNextProgress"
+                    )
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        color = fg,
+                        trackColor = fg.copy(alpha = 0.18f),
+                        drawStopIndicator = {},
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
                 }
-            }
-            return@Surface
-        }
-
-        val start = task.startMinute.toInt()
-        val end = start + task.durationMinutes.toInt()
-        val inProgress = nowMinute in start until end
-        val label = when {
-            inProgress -> "Now · ${end - nowMinute} min left"
-            nowMinute < start -> "Up next · starts in ${DateUtils.formatDuration(start - nowMinute)}"
-            else -> "Up next · was due ${DateUtils.formatMinutes(start)}"
-        }
-        Column(
-            modifier = Modifier
-                .clickable { onOpen(task) }
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(colors.colorFor(task.categoryEnum()))
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                )
-            }
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${DateUtils.formatMinutes(start)} – ${DateUtils.formatMinutes(end.coerceAtMost(1439))} · ${task.categoryEnum().displayName}" +
-                    if (task.isRecurring) " · ${task.recurrenceEnum().displayName}" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onStartFocus(task) }, modifier = Modifier.testTag("up_next_focus")) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Start focus")
-                }
-                OutlinedButton(onClick = { onDone(task) }, modifier = Modifier.testTag("up_next_done")) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Done")
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { onStartFocus(current) },
+                        colors = ButtonDefaults.buttonColors(containerColor = fg, contentColor = if (isDarkTheme) Color(0xFF101828) else Color.White),
+                        modifier = Modifier.testTag("up_next_focus")
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Focus")
+                    }
+                    OutlinedButton(
+                        onClick = { onDone(current) },
+                        border = BorderStroke(1.dp, fg.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = fg),
+                        modifier = Modifier.testTag("up_next_done")
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Done")
+                    }
+                    TextButton(
+                        onClick = { onSnooze(current) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = fg),
+                        modifier = Modifier.testTag("up_next_snooze")
+                    ) {
+                        Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("+15m")
+                    }
                 }
             }
         }
     }
+}
+
+/** Category dot that gently pulses while the task is happening now. */
+@Composable
+private fun LiveDot(active: Boolean, color: Color) {
+    val pulse = if (active) {
+        rememberInfiniteTransition(label = "liveDot").animateFloat(
+            initialValue = 0.35f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveDotAlpha"
+        ).value
+    } else 1f
+    Box(
+        Modifier
+            .size(9.dp)
+            .graphicsLayer { alpha = pulse }
+            .clip(CircleShape)
+            .background(color)
+    )
 }
 
 @Composable
@@ -519,12 +617,21 @@ private fun DayProgressCard(overview: TodayOverview, onOpenProgress: () -> Unit)
 @Composable
 private fun Stat(value: String, label: String) {
     Column {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        // Numbers roll up/down when they change.
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (slideInVertically(spring(stiffness = 500f)) { it } + fadeIn()) togetherWith
+                    (slideOutVertically(spring(stiffness = 500f)) { -it } + fadeOut())
+            },
+            label = "statRoll"
+        ) { v ->
+            Text(
+                text = v,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
@@ -640,80 +747,160 @@ private fun SectionTitle(title: String, action: String?, onAction: () -> Unit) {
     }
 }
 
+/** Animates sections in once, one after another, when Today appears. */
 @Composable
-private fun CompactTaskRow(task: ScheduleTask, onToggle: (ScheduleTask) -> Unit, onOpen: (ScheduleTask) -> Unit) {
+private fun Modifier.staggerIn(index: Int): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(index * 55L)
+        progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 260f))
+    }
+    return this.graphicsLayer {
+        alpha = progress.value.coerceIn(0f, 1f)
+        translationY = (1f - progress.value) * 28.dp.toPx()
+    }
+}
+
+/**
+ * Task row: tap to open, tap the circle to complete. Swipe right to complete, swipe left to move
+ * it to tomorrow (both undoable from the snackbar). The circle springs when checked.
+ */
+@Composable
+private fun CompactTaskRow(
+    task: ScheduleTask,
+    onToggle: (ScheduleTask) -> Unit,
+    onOpen: (ScheduleTask) -> Unit,
+    onDefer: (ScheduleTask) -> Unit
+) {
     val colors = LocalDayFlowColors.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    val latestTask by rememberUpdatedState(task)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> onToggle(latestTask)
+                SwipeToDismissBoxValue.EndToStart -> if (!latestTask.completed) onDefer(latestTask)
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+            false // spring back; the list itself animates the change
+        },
+        positionalThreshold = { it * 0.35f }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromEndToStart = !task.completed,
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 720.dp)
-            .clickable { onOpen(task) }
-            .testTag("today_task_${task.id}")
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = { onToggle(task) },
-                modifier = Modifier.semantics {
-                    contentDescription = if (task.completed) "Reopen ${task.title}" else "Mark ${task.title} complete"
-                }
+            .widthIn(max = 720.dp),
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val (bg, icon, text, alignment) = when (direction) {
+                SwipeToDismissBoxValue.EndToStart -> SwipeVisual(MaterialTheme.colorScheme.tertiaryContainer, Icons.Rounded.EventRepeat, "Tomorrow", Alignment.CenterEnd)
+                else -> SwipeVisual(MaterialTheme.colorScheme.secondaryContainer, Icons.Rounded.Check, if (task.completed) "Reopen" else "Done", Alignment.CenterStart)
+            }
+            Box(
+                contentAlignment = alignment,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(bg)
+                    .padding(horizontal = 20.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (task.completed) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceContainerHighest
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(text, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    ) {
+        val checkScale by animateFloatAsState(
+            targetValue = if (task.completed) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+            label = "checkPop"
+        )
+        val circleColor by animateColorAsState(
+            if (task.completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+            label = "checkFill"
+        )
+        val titleColor by animateColorAsState(
+            if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            label = "titleFade"
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(task) }
+                .testTag("today_task_${task.id}")
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { onToggle(task) },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (task.completed) "Reopen ${task.title}" else "Mark ${task.title} complete"
+                    }
                 ) {
-                    if (task.completed) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(circleColor)
+                    ) {
                         Icon(
                             Icons.Rounded.Check,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { scaleX = checkScale; scaleY = checkScale }
                         )
                     }
                 }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (task.completed) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${DateUtils.formatMinutes(task.startMinute.toInt())} · ${DateUtils.formatDuration(task.durationMinutes.toInt())}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = task.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = titleColor,
+                        textDecoration = if (task.completed) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (task.isRecurring) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            Icons.Rounded.Repeat,
-                            contentDescription = "Repeats",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${DateUtils.formatMinutes(task.startMinute.toInt())} · ${DateUtils.formatDuration(task.durationMinutes.toInt())}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (task.isRecurring) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Rounded.Repeat,
+                                contentDescription = "Repeats",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.colorFor(task.categoryEnum()))
+                )
             }
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(colors.colorFor(task.categoryEnum()))
-            )
         }
     }
 }
+
+private data class SwipeVisual(
+    val background: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val alignment: Alignment
+)

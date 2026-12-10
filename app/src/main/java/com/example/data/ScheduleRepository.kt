@@ -150,6 +150,14 @@ class ScheduleRepository(
             require(durationMinutes in 5L..1440L) { "Duration must be between 5 and 1440 minutes." }
 
             val existing = taskDao.getById(taskId, userId)
+            val series = existing?.seriesId
+            if (series != null && existing.dateKey != dateKey &&
+                taskDao.countSeriesOnDate(userId, series, dateKey, excludeId = taskId) > 0
+            ) {
+                // That day already has this repeating task: merge instead of creating a duplicate.
+                taskDao.deleteById(taskId, userId)
+                return Result.success(Unit)
+            }
             val now = System.currentTimeMillis()
             taskDao.upsert(
                 TaskEntity(
@@ -228,7 +236,13 @@ class ScheduleRepository(
             val now = System.currentTimeMillis()
             taskIds.distinct().forEach { id ->
                 val existing = taskDao.getById(id, userId)
-                if (existing != null && existing.dateKey != targetDateKey) {
+                val series = existing?.seriesId
+                if (existing != null && series != null && existing.dateKey != targetDateKey &&
+                    taskDao.countSeriesOnDate(userId, series, targetDateKey, excludeId = id) > 0
+                ) {
+                    taskDao.deleteById(id, userId) // merge into the occurrence already on that day
+                    movedCount++
+                } else if (existing != null && existing.dateKey != targetDateKey) {
                     taskDao.upsert(
                         existing.copy(
                             dateKey = targetDateKey,
@@ -335,7 +349,9 @@ class ScheduleRepository(
     suspend fun extendRecurringSeries(userId: String, todayKey: String = DateUtils.todayKey()): Result<Int> {
         return try {
             authorizeUser(userId)
-            val created = seriesExtensionLock.withLock { taskDao.getSeriesTasks(userId)
+            val created = seriesExtensionLock.withLock {
+                removeDuplicateOccurrences(userId)
+                taskDao.getSeriesTasks(userId)
                 .groupBy { it.seriesId }
                 .values
                 .flatMap { occurrences ->
@@ -356,6 +372,22 @@ class ScheduleRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * Heal data from before duplicate-merging existed: keep one occurrence per series per day
+     * (a completed one if any, else the oldest).
+     */
+    private suspend fun removeDuplicateOccurrences(userId: String) {
+        val extras = taskDao.getSeriesTasks(userId)
+            .groupBy { it.seriesId to it.dateKey }
+            .values
+            .filter { it.size > 1 }
+            .flatMap { dupes ->
+                val keep = dupes.sortedWith(compareByDescending<TaskEntity> { it.completed }.thenBy { it.createdAtMillis }.thenBy { it.id }).first()
+                dupes.filter { it.id != keep.id }.map { it.id }
+            }
+        if (extras.isNotEmpty()) taskDao.deleteByIds(userId, extras)
     }
 
     /**

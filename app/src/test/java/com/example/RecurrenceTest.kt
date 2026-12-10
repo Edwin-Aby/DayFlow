@@ -71,6 +71,53 @@ class RecurrenceTest {
     }
 
     @Test
+    fun movingAnOccurrenceOntoItsSeriesDayMergesInsteadOfDuplicating() = runTest {
+        val taskDao = FakeTaskDao()
+        val user = "u1"
+        val repo = ScheduleRepository(taskDao = taskDao, habitDao = FakeHabitDao(), authorizedUserIdProvider = { user })
+        val today = DateUtils.todayKey()
+        val tomorrow = DateUtils.offsetDateKey(today, 1)
+        val headId = repo.addTask(
+            userId = user, title = "Stretch", notes = "", dateKey = today, startMinute = 420, durationMinutes = 15,
+            category = TaskCategory.HEALTH, priority = TaskPriority.MEDIUM, reminderOption = ReminderOption.NONE,
+            recurrence = TaskRecurrence.DAILY
+        ).getOrThrow()
+
+        // "Move to tomorrow" (bulk path) and "+1d" (single path) must not create a 2nd copy on that day.
+        repo.rescheduleTasksToDate(user, listOf(headId), tomorrow).getOrThrow()
+        assertEquals(1, taskDao.store.value.count { it.dateKey == tomorrow })
+
+        val tomorrowCopy = taskDao.store.value.first { it.dateKey == tomorrow }
+        val dayAfter = DateUtils.offsetDateKey(today, 2)
+        repo.updateTask(
+            userId = user, taskId = tomorrowCopy.id, title = "Stretch", notes = "", dateKey = dayAfter, startMinute = 420,
+            durationMinutes = 15, category = TaskCategory.HEALTH, priority = TaskPriority.MEDIUM, completed = false,
+            reminderOption = ReminderOption.NONE
+        ).getOrThrow()
+        assertEquals(1, taskDao.store.value.count { it.dateKey == dayAfter })
+    }
+
+    @Test
+    fun topUpRemovesExistingDuplicatesKeepingTheCompletedOne() = runTest {
+        val taskDao = FakeTaskDao()
+        val user = "u1"
+        val repo = ScheduleRepository(taskDao = taskDao, habitDao = FakeHabitDao(), authorizedUserIdProvider = { user })
+        val today = DateUtils.todayKey()
+        repo.addTask(
+            userId = user, title = "Stretch", notes = "", dateKey = today, startMinute = 420, durationMinutes = 15,
+            category = TaskCategory.HEALTH, priority = TaskPriority.MEDIUM, reminderOption = ReminderOption.NONE,
+            recurrence = TaskRecurrence.DAILY
+        ).getOrThrow()
+        val original = taskDao.store.value.first { it.dateKey == today }
+        taskDao.upsert(original.copy(id = "dupe", completed = true)) // simulate old duplicated data
+
+        repo.extendRecurringSeries(user, today).getOrThrow()
+        val onToday = taskDao.store.value.filter { it.dateKey == today }
+        assertEquals(1, onToday.size)
+        assertTrue(onToday.single().completed)
+    }
+
+    @Test
     fun deleteFutureOccurrencesKeepsEarlierOnes() = runTest {
         val taskDao = FakeTaskDao()
         val user = "u1"

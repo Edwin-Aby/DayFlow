@@ -50,6 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -189,104 +194,184 @@ fun LiquidGlassIconButton(
     }
 }
 
+/** Two-colour palette for the background aurora, chosen by time of day. */
+fun auroraColorsFor(hour: Int, isDarkTheme: Boolean): Pair<Color, Color> = when (hour) {
+    in 5..10 -> Color(0xFFFFB38A) to Color(0xFF8EC5FF)   // dawn: peach + soft sky
+    in 11..16 -> Color(0xFF6EA8FF) to Color(0xFF6EE7C8)  // day: sky + mint
+    in 17..20 -> Color(0xFFA78BFA) to Color(0xFFFF8FA3)  // evening: violet + coral
+    else -> if (isDarkTheme) Color(0xFF5B6CFF) to Color(0xFF2DD4BF) else Color(0xFF7C8CFF) to Color(0xFF5EEAD4) // night
+}
+
 /**
- * Very soft, static background wash. It used to be an infinitely animated set of orbs, which
- * redrew the whole screen every frame (battery cost) for little visual benefit.
+ * Living background behind the Liquid Lens glass: two soft light blobs in time-of-day colours that
+ * drift slowly. Drawing-only (no relayout/recomposition per frame); Android's "remove animations"
+ * setting freezes it.
  */
 @Composable
 fun AmbientLiquidBackdrop(
     isDarkTheme: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val alpha = if (isDarkTheme) 0.10f else 0.06f
+    val (c1, c2) = remember(hour, isDarkTheme) { auroraColorsFor(hour, isDarkTheme) }
+    val a1 by animateColorAsState(c1, tween(1200), label = "aurora1")
+    val a2 by animateColorAsState(c2, tween(1200), label = "aurora2")
+    val strength = if (isDarkTheme) 0.20f else 0.22f
+    val transition = rememberInfiniteTransition(label = "aurora")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 24_000), RepeatMode.Reverse),
+        label = "auroraDrift"
+    )
     Canvas(modifier = modifier.fillMaxSize()) {
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(primary.copy(alpha = alpha), Color.Transparent),
-                startY = 0f,
-                endY = size.height * 0.45f
-            )
-        )
+        val r = size.maxDimension * 0.55f
+        val p1 = Offset(size.width * (0.15f + 0.30f * drift), size.height * (0.08f + 0.06f * drift))
+        val p2 = Offset(size.width * (0.90f - 0.25f * drift), size.height * (0.30f - 0.08f * drift))
+        drawCircle(Brush.radialGradient(listOf(a1.copy(alpha = strength), Color.Transparent), p1, r), r, p1)
+        drawCircle(Brush.radialGradient(listOf(a2.copy(alpha = strength * 0.85f), Color.Transparent), p2, r * 0.9f), r * 0.9f, p2)
     }
 }
 
 /**
- * Bottom navigation: flat bar with a soft pill behind the selected tab.
+ * Liquid Lens navigation: a floating glass capsule that blurs the content scrolling behind it
+ * (real backdrop blur on Android 12+, frosted tint below) with a lens that springs between tabs
+ * and stretches slightly while it travels.
  */
+@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun LiquidLensFloatingNavBar(
     items: List<LiquidNavItem>,
     selectedIndex: Int,
     isDarkTheme: Boolean,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme) 0.5f else 0.7f)),
-        modifier = modifier.fillMaxWidth()
+    val shape = RoundedCornerShape(30.dp)
+    val glassTint = MaterialTheme.colorScheme.surface
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { index, item ->
-                val isSelected = index == selectedIndex
-                val interactionSource = remember { MutableInteractionSource() }
-                val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "navPill_$index"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "navTint_$index"
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true),
-                            role = Role.Tab,
-                            onClick = { onSelect(index) }
-                        )
-                        .padding(vertical = 4.dp)
-                        .testTag(item.testTag)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .width(56.dp)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(pillColor)
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
+                .shadow(elevation = 18.dp, shape = shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape)
+                .then(
+                    if (hazeState != null) {
+                        Modifier.hazeEffect(state = hazeState, style = HazeMaterials.thin(containerColor = glassTint))
+                    } else {
+                        Modifier.background(glassTint.copy(alpha = 0.92f))
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDarkTheme) 0.22f else 0.75f),
+                            Color.White.copy(alpha = if (isDarkTheme) 0.04f else 0.20f)
+                        )
+                    ),
+                    shape = shape
+                )
+                .padding(6.dp)
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val count = items.size.coerceAtLeast(1)
+                val slot = maxWidth / count
+                val target = slot * selectedIndex.coerceIn(0, count - 1)
+                val lensX by animateDpAsState(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    label = "lensX"
+                )
+                // Liquid stretch: wider while travelling, settles back to a round pill on arrival.
+                val travel = ((target - lensX).value / slot.value).let { kotlin.math.abs(it) }.coerceAtMost(1f)
+                Box(
+                    modifier = Modifier
+                        .offset(x = lensX)
+                        .width(slot)
+                        .height(54.dp)
+                        .graphicsLayer {
+                            scaleX = 1f + 0.22f * travel
+                            scaleY = 1f - 0.08f * travel
+                        }
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.38f else 0.16f),
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.22f else 0.08f)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (isDarkTheme) 0.35f else 0.9f),
+                                    Color.White.copy(alpha = 0.05f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    items.forEachIndexed { index, item ->
+                        val isSelected = index == selectedIndex
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(200),
+                            label = "navTint_$index"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.12f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "navIcon_$index"
+                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .bounceScale(interactionSource, pressedScale = 0.9f)
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(index) }
+                                )
+                                .testTag(item.testTag)
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

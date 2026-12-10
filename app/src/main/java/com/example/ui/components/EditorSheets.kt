@@ -82,7 +82,7 @@ import com.example.ai.CoachConfigStore
 import com.example.ai.CoachProviderPreset
 import com.example.auth.LocalAuthManager
 import com.example.auth.LocalUserSession
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import kotlinx.coroutines.launch
 import com.example.model.DailyHabit
 import com.example.model.HabitTimeOfDay
@@ -1581,7 +1581,7 @@ fun ProfileAndNotificationsSheet(
                         Text(
                             text = keyValue,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = NumeralFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

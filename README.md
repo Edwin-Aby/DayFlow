@@ -4,9 +4,17 @@
 
 ## Screenshots
 
-| Today | Plan | AI Coach | Home-screen widget |
-|---|---|---|---|
-| ![Today](docs/screenshots/today.jpg) | ![Plan](docs/screenshots/plan.jpg) | ![Coach](docs/screenshots/coach-setup.jpg) | ![Widget](docs/screenshots/widget.jpg) |
+| Today (night, dark) | Today (night, light) | Swipe + Undo | Focus | Widget |
+|---|---|---|---|---|
+| ![Today dark](docs/screenshots/today.jpg) | ![Today light](docs/screenshots/today-light.jpg) | ![Swipe and undo](docs/screenshots/swipe-undo.jpg) | ![Focus](docs/screenshots/focus.jpg) | ![Widget](docs/screenshots/widget.jpg) |
+
+## Design
+
+- **Liquid Lens glass**: the floating bottom bar blurs the content scrolling behind it (real backdrop blur on Android 12+, frosted tint on older versions) with a lens that springs between tabs and stretches as it travels.
+- **Living colour**: background aurora and the *Up next* hero follow the time of day (dawn peach, day sky, evening violet, night indigo) and drift slowly; Android's *Remove animations* setting freezes them.
+- **Premium type**: Outfit (headings) + Plus Jakarta Sans (UI), every weight a real font file, tabular digits so timers and counters never jiggle. Fonts: SIL Open Font License, see `app/src/main/assets/licenses/`.
+- **Motion with meaning**: staggered section entrance, rolling numbers, spring check-offs, tasks glide when completed, live progress on the current task.
+- **Gestures**: swipe a task right to complete it, left to move it to tomorrow; *Up next* has **+15m** snooze; complete / snooze / defer can be undone from the snackbar.
 
 ## What's new (v2)
 

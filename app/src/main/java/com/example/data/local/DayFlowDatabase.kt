@@ -199,6 +199,12 @@ interface TaskDao {
     @Query("UPDATE tasks SET recurrence = 'NONE' WHERE userId = :userId AND seriesId = :seriesId")
     suspend fun endSeries(userId: String, seriesId: String)
 
+    @Query("SELECT COUNT(*) FROM tasks WHERE userId = :userId AND seriesId = :seriesId AND dateKey = :dateKey AND id != :excludeId")
+    suspend fun countSeriesOnDate(userId: String, seriesId: String, dateKey: String, excludeId: String): Int
+
+    @Query("DELETE FROM tasks WHERE userId = :userId AND id IN (:ids)")
+    suspend fun deleteByIds(userId: String, ids: List<String>)
+
     /** IDs from [ids] that already belong to a different account (so an import must not reuse them). */
     @Query("SELECT id FROM tasks WHERE id IN (:ids) AND userId != :userId")
     suspend fun findForeignIds(ids: List<String>, userId: String): List<String>

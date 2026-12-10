@@ -75,7 +75,7 @@ import com.example.model.BadgeTier
 import com.example.model.RewardBadge
 import com.example.model.RewardCelebrationEvent
 import com.example.model.RewardSummary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import kotlin.math.cos
 import kotlin.math.sin
@@ -210,7 +210,7 @@ fun RewardCelebrationOverlay(
                                         Text(
                                             text = "+${event.pointsDelta} PTS",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontFamily = NumeralFontFamily,
                                                 fontWeight = FontWeight.Bold
                                             ),
                                             color = if (event.isMilestone) Color.White else extendedColors.streakAmber,
@@ -315,7 +315,7 @@ fun FlowPointsPill(
                 Text(
                     text = "$pts pts · Lv.${rewardSummary.level}",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = NumeralFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
                     color = extendedColors.streakAmber
@@ -390,7 +390,7 @@ fun RewardShowcaseCard(
                             Text(
                                 text = "$animatedPoints Flow Points",
                                 style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = NumeralFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -526,7 +526,7 @@ private fun BadgeTile(badge: RewardBadge, modifier: Modifier = Modifier) {
                 Text(
                     text = "+${badge.bonusPoints}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = NumeralFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
                     color = if (badge.unlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant

@@ -79,7 +79,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.RewardShowcaseCard
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
 import com.example.viewmodel.CategoryBreakdownItem
@@ -364,7 +364,7 @@ private fun KpiStatCard(
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = NumeralFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -810,7 +810,7 @@ private fun CategoryBreakdownCard(
                             Text(
                                 text = "$totalCount",
                                 style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = NumeralFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
