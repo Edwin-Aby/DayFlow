@@ -7,6 +7,9 @@ import com.example.data.local.UserAccountDao
 import com.example.data.local.UserAccountEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -464,11 +467,17 @@ class LocalAuthManager(
     private suspend fun ensureSampleAccountIfNeeded() {
         if (userDao.countUsers() == 0) {
             val salt = PasswordHasher.generateSalt()
-            val hash = PasswordHasher.hashPassword(SAMPLE_PASSWORD, salt)
             val pinSalt = PasswordHasher.generateSalt()
-            val pinHash = PasswordHasher.hashPassword(SAMPLE_PIN, pinSalt)
             val recSalt = PasswordHasher.generateSalt()
-            val recHash = PasswordHasher.hashPassword(SAMPLE_RECOVERY_KEY, recSalt)
+            // Three independent 120k-iteration PBKDF2 hashes: run them on separate cores
+            // so the very first launch isn't blocked ~3x longer than necessary.
+            val (hash, pinHash, recHash) = coroutineScope {
+                listOf(
+                    async(Dispatchers.Default) { PasswordHasher.hashPassword(SAMPLE_PASSWORD, salt) },
+                    async(Dispatchers.Default) { PasswordHasher.hashPassword(SAMPLE_PIN, pinSalt) },
+                    async(Dispatchers.Default) { PasswordHasher.hashPassword(SAMPLE_RECOVERY_KEY, recSalt) }
+                ).awaitAll()
+            }
             runCatching {
                 userDao.insert(
                     UserAccountEntity(

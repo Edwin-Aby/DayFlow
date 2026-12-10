@@ -177,7 +177,8 @@ fun LiquidGlassCard(
 
     Surface(
         shape = shape,
-        color = Color.Transparent,
+        // Opaque base: a translucent surface with a shadow lets the shadow bleed through as an inset box.
+        color = MaterialTheme.colorScheme.background,
         shadowElevation = elevation,
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = accentTint, width = borderWidth),
         modifier = modifier
@@ -374,7 +375,7 @@ fun LiquidLensFloatingNavBar(
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = Color.Transparent,
+            color = MaterialTheme.colorScheme.background,
             shadowElevation = 14.dp,
             border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = primary, width = 1.2.dp),
             modifier = Modifier

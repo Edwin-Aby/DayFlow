@@ -90,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -333,9 +334,9 @@ fun FocusScreen(
 
                         Surface(
                             color = if (isLinked) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.44f else 0.40f)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.44f else 0.40f).compositeOver(MaterialTheme.colorScheme.background)
                             } else {
-                                MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+                                MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
                             },
                             shape = MaterialTheme.shapes.medium,
                             shadowElevation = 2.dp,
@@ -475,7 +476,7 @@ private fun FocusDialCard(
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.82f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.82f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = ringColor),
@@ -778,7 +779,7 @@ private fun FocusDialCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilledTonalIconButton(
@@ -815,22 +816,26 @@ private fun FocusDialCard(
                             Spacer(Modifier.width(4.dp))
                             Text("Stop")
                         }
+                    }
 
-                        Button(
-                            onClick = { onCompleteSession(timerState.taskId != null) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("focus_complete_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (timerState.taskId != null) "Finish" else "Log")
-                        }
+                    // Primary action on its own full-width row: four buttons in one row overflowed on
+                    // phones and wrapped "Finish" one letter per line.
+                    Button(
+                        onClick = { onCompleteSession(timerState.taskId != null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("focus_complete_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (timerState.taskId != null) "Finish Task" else "Log Session")
                     }
                 }
             }
@@ -852,7 +857,7 @@ private fun FocusGoalStatsCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
@@ -994,7 +999,7 @@ private fun BoxBreathingResetCard(isDarkTheme: Boolean) {
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f)
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = MaterialTheme.colorScheme.secondary),

@@ -59,6 +59,9 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
+    // minSdk 24 but PasswordHasher uses java.util.Base64 (API 26+): desugaring backports it
+    // so first launch doesn't crash on Android 7.x.
+    isCoreLibraryDesugaringEnabled = true
   }
   buildFeatures {
     compose = true
@@ -137,5 +140,6 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
+  coreLibraryDesugaring(libs.desugar.jdk.libs)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
