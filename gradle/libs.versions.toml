@@ -1,4 +1,5 @@
 [versions]
+glance = "1.1.1"
 desugarJdkLibs = "2.1.5"
 agp = "9.1.1"
 coreKtx = "1.18.0"
@@ -44,6 +45,8 @@ googleid = "1.1.1"
 
 
 [libraries]
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

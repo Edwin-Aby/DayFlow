@@ -8,8 +8,15 @@ import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
+import com.example.model.TaskRecurrence
 import com.example.notifications.ReminderScheduler
 import com.example.util.DateUtils
+import com.example.util.QuickAddParser
+import com.example.data.BackupCodec
+import android.content.ContentResolver
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -222,6 +229,11 @@ class TaskViewModel(
         initialValue = DayScheduleUiState()
     )
 
+    init {
+        // Create upcoming occurrences of recurring tasks (no-op when already filled).
+        viewModelScope.launch { repository.extendRecurringSeries(currentUserId) }
+    }
+
     fun selectDate(dateKey: String) {
         _selectedDateKey.value = dateKey
     }
@@ -262,7 +274,8 @@ class TaskViewModel(
         category: TaskCategory,
         priority: TaskPriority,
         reminderOption: ReminderOption,
-        tags: List<String> = emptyList()
+        tags: List<String> = emptyList(),
+        recurrence: TaskRecurrence = existingTask?.recurrenceEnum() ?: TaskRecurrence.NONE
     ) {
         viewModelScope.launch {
             val result = if (existingTask == null) {
@@ -276,7 +289,8 @@ class TaskViewModel(
                     category = category,
                     priority = priority,
                     reminderOption = reminderOption,
-                    tags = tags
+                    tags = tags,
+                    recurrence = recurrence
                 ).map { Unit }
             } else {
                 repository.updateTask(
@@ -292,16 +306,69 @@ class TaskViewModel(
                     completed = existingTask.completed,
                     reminderOption = reminderOption,
                     tags = tags
-                )
+                ).mapCatching {
+                    if (recurrence != existingTask.recurrenceEnum() || (recurrence != TaskRecurrence.NONE && !existingTask.isRecurring)) {
+                        repository.setTaskRecurrence(currentUserId, existingTask.id, recurrence).getOrThrow()
+                    }
+                }
             }
             result.onSuccess {
                 _selectedDateKey.value = dateKey
-                val msg = if (existingTask == null) "Task scheduled" else "Task updated"
+                val repeatNote = if (existingTask == null && recurrence != TaskRecurrence.NONE) " · repeats ${recurrence.displayName.lowercase()}" else ""
+                val msg = if (existingTask == null) "Task scheduled$repeatNote" else "Task updated"
                 _feedbackEvents.tryEmit(TaskFeedbackEvent(msg))
             }.onFailure { err ->
                 _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Could not save task"))
             }
         }
+    }
+
+    /**
+     * Add a task from one line of text (see [QuickAddParser]). Without a time it goes into the next
+     * free slot long enough for it. Returns false (and says why) when the text has no title.
+     */
+    fun quickAdd(text: String): Boolean {
+        val today = DateUtils.todayKey()
+        val parsed = QuickAddParser.parse(text, today)
+        if (parsed == null) {
+            _feedbackEvents.tryEmit(TaskFeedbackEvent("Type what the task is, e.g. \"Gym 6pm 45m\""))
+            return false
+        }
+        val duration = parsed.durationMinutes ?: 30
+        val start = parsed.startMinute ?: run {
+            val searchStart = if (parsed.dateKey == today) {
+                val cal = Calendar.getInstance()
+                (((cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)) / 15) + 1) * 15
+            } else {
+                9 * 60
+            }
+            val occupied = currentTasksSnapshot.value
+                .filter { it.dateKey == parsed.dateKey && !it.completed }
+                .map { it.startMinute.toInt() to it.durationMinutes.toInt() }
+            DateUtils.findNextFreeSlot(occupied, searchStart.coerceAtMost(1380), 1440, duration)?.first
+                ?: searchStart.coerceAtMost(1439 - duration.coerceAtMost(1439))
+        }
+        viewModelScope.launch {
+            repository.addTask(
+                userId = currentUserId,
+                title = parsed.title,
+                notes = "",
+                dateKey = parsed.dateKey,
+                startMinute = start.toLong().coerceIn(0L, 1439L),
+                durationMinutes = duration.toLong(),
+                category = parsed.category ?: TaskCategory.WORK,
+                priority = parsed.priority ?: TaskPriority.MEDIUM,
+                reminderOption = ReminderOption.FIFTEEN_MIN,
+                tags = parsed.tags,
+                recurrence = parsed.recurrence
+            ).onSuccess {
+                val whenText = "${DateUtils.formatHeaderDate(parsed.dateKey, today).substringBefore(",")} ${DateUtils.formatMinutes(start)}"
+                _feedbackEvents.tryEmit(TaskFeedbackEvent("Added \"${parsed.title}\" · $whenText"))
+            }.onFailure { err ->
+                _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Could not add task"))
+            }
+        }
+        return true
     }
 
     fun toggleTaskCompletion(task: ScheduleTask) {
@@ -340,6 +407,19 @@ class TaskViewModel(
                             canUndoDelete = true
                         )
                     )
+                }
+                .onFailure { err ->
+                    _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Failed to delete task"))
+                }
+        }
+    }
+
+    /** Delete a recurring task's occurrence and all later ones, and stop the series. */
+    fun deleteTaskAndFuture(task: ScheduleTask) {
+        viewModelScope.launch {
+            repository.deleteTaskAndFutureOccurrences(currentUserId, task)
+                .onSuccess { count ->
+                    _feedbackEvents.tryEmit(TaskFeedbackEvent("Deleted $count ${if (count == 1) "occurrence" else "occurrences"} of \"${task.title}\""))
                 }
                 .onFailure { err ->
                     _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Failed to delete task"))
@@ -455,6 +535,47 @@ class TaskViewModel(
         }
     }
 
+    /** Write all of this account's tasks and habits to [uri] (from the system file picker). */
+    fun exportBackup(resolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            val result = repository.exportBackup(currentUserId).mapCatching { data ->
+                withContext(Dispatchers.IO) {
+                    resolver.openOutputStream(uri, "wt")?.use { it.write(BackupCodec.encode(data).toByteArray()) }
+                        ?: error("Couldn't open the file for writing.")
+                }
+                data
+            }
+            result.onSuccess { data ->
+                _feedbackEvents.tryEmit(TaskFeedbackEvent("Backed up ${data.tasks.size} tasks and ${data.habits.size} habits"))
+            }.onFailure { err ->
+                _feedbackEvents.tryEmit(TaskFeedbackEvent("Backup failed: ${err.localizedMessage ?: "unknown error"}"))
+            }
+        }
+    }
+
+    /** Read a DayFlow backup from [uri] and merge it into this account. */
+    fun importBackup(resolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = resolver.openInputStream(uri)?.use { stream ->
+                        // Backups are small; cap reads so a wrong (huge) file can't exhaust memory.
+                        val bytes = stream.readNBytesCompat(MAX_BACKUP_BYTES + 1)
+                        require(bytes.size <= MAX_BACKUP_BYTES) { "File is too large to be a DayFlow backup." }
+                        String(bytes)
+                    } ?: error("Couldn't open the file.")
+                    BackupCodec.decode(raw)
+                }
+            }.mapCatching { data -> repository.importBackup(currentUserId, data).getOrThrow() }
+            result.onSuccess { (tasks, habits) ->
+                repository.extendRecurringSeries(currentUserId)
+                _feedbackEvents.tryEmit(TaskFeedbackEvent("Restored $tasks tasks and $habits habits"))
+            }.onFailure { err ->
+                _feedbackEvents.tryEmit(TaskFeedbackEvent(err.localizedMessage ?: "Restore failed"))
+            }
+        }
+    }
+
     fun clearLocalReminders() {
         reminderScheduler.cancelAllTracked()
     }
@@ -468,6 +589,19 @@ class TaskViewModel(
     )
 
     companion object {
+        private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (out.size() < limit) {
+                val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+                if (n < 0) break
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray()
+        }
+
         private const val TAG = "TaskVM"
         private const val STOP_TIMEOUT_MILLIS = 5000L
 

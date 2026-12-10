@@ -329,7 +329,7 @@ private fun KpiStatCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = iconTint.copy(alpha = 0.55f)),
         modifier = modifier
     ) {
@@ -411,7 +411,7 @@ private fun WeeklyProductivityTrendCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -730,7 +730,7 @@ private fun CategoryBreakdownCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -893,7 +893,7 @@ private fun PriorityCompletionCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {

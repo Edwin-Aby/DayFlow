@@ -159,7 +159,7 @@ fun RewardCelebrationOverlay(
                             1.5.dp,
                             if (event.isMilestone) extendedColors.streakAmber else MaterialTheme.colorScheme.primary
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reward_celebration_banner")
@@ -349,7 +349,7 @@ fun RewardShowcaseCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = extendedColors.streakAmber.copy(alpha = 0.6f)),
         modifier = modifier
             .fillMaxWidth()

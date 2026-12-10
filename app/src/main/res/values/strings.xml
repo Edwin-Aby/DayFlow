@@ -27,4 +27,6 @@
     <string name="empty_filter_subtitle">Try clearing a category or priority filter to see the rest of your day.</string>
     <string name="empty_habits_title">Build daily momentum</string>
     <string name="empty_habits_subtitle">Add recurring habits to track daily check-offs and grow your streak.</string>
+    <string name="widget_name">DayFlow Today</string>
+    <string name="widget_description">Today\'s next tasks and habit check-offs</string>
 </resources>

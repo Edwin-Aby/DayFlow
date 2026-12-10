@@ -323,7 +323,7 @@ fun AuthScreen(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.88f else 0.94f).compositeOver(MaterialTheme.colorScheme.background)
                     ),
                     border = liquidLensBorder(isDarkTheme = isDarkTheme),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Image(
@@ -344,7 +344,7 @@ fun AuthScreen(
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
                 ),
                 border = liquidLensBorder(isDarkTheme = isDarkTheme),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

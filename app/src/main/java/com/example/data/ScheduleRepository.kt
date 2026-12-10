@@ -13,11 +13,19 @@ import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
+import com.example.model.TaskRecurrence
+import com.example.util.DateUtils
+import com.example.util.RecurrenceRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+
+/** Serializes series top-ups across repository instances so two callers can't create duplicate occurrences. */
+private val seriesExtensionLock = Mutex()
 
 class ScheduleRepository(
     private val taskDao: TaskDao,
@@ -70,7 +78,8 @@ class ScheduleRepository(
         category: TaskCategory,
         priority: TaskPriority,
         reminderOption: ReminderOption,
-        tags: List<String> = emptyList()
+        tags: List<String> = emptyList(),
+        recurrence: TaskRecurrence = TaskRecurrence.NONE
     ): Result<String> {
         return try {
             authorizeUser(userId)
@@ -86,24 +95,25 @@ class ScheduleRepository(
 
             val now = System.currentTimeMillis()
             val id = UUID.randomUUID().toString()
-            taskDao.upsert(
-                TaskEntity(
-                    id = id,
-                    userId = userId,
-                    title = trimmedTitle,
-                    notes = trimmedNotes,
-                    dateKey = dateKey,
-                    startMinute = startMinute,
-                    durationMinutes = durationMinutes,
-                    category = category.name,
-                    priority = priority.name,
-                    completed = false,
-                    reminderMinutesBefore = reminderOption.minutesBefore,
-                    tags = normalizedTags,
-                    createdAtMillis = now,
-                    updatedAtMillis = now
-                )
+            val first = TaskEntity(
+                id = id,
+                userId = userId,
+                title = trimmedTitle,
+                notes = trimmedNotes,
+                dateKey = dateKey,
+                startMinute = startMinute,
+                durationMinutes = durationMinutes,
+                category = category.name,
+                priority = priority.name,
+                completed = false,
+                reminderMinutesBefore = reminderOption.minutesBefore,
+                tags = normalizedTags,
+                createdAtMillis = now,
+                updatedAtMillis = now,
+                recurrence = recurrence.name,
+                seriesId = if (recurrence != TaskRecurrence.NONE) UUID.randomUUID().toString() else null
             )
+            taskDao.upsertAll(listOf(first) + futureOccurrences(first, anchorDateKey = dateKey))
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -156,7 +166,10 @@ class ScheduleRepository(
                     reminderMinutesBefore = reminderOption.minutesBefore,
                     tags = normalizedTags,
                     createdAtMillis = existing?.createdAtMillis ?: now,
-                    updatedAtMillis = now
+                    updatedAtMillis = now,
+                    // Editing one occurrence must not detach it from its series.
+                    recurrence = existing?.recurrence ?: TaskRecurrence.NONE.name,
+                    seriesId = existing?.seriesId
                 )
             )
             Result.success(Unit)
@@ -190,7 +203,9 @@ class ScheduleRepository(
                     reminderMinutesBefore = task.reminderEnum().minutesBefore,
                     tags = normalizeTags(task.tags),
                     createdAtMillis = task.createdAtMillis.takeIf { it > 0L } ?: now,
-                    updatedAtMillis = now
+                    updatedAtMillis = now,
+                    recurrence = task.recurrenceEnum().name,
+                    seriesId = task.seriesId
                 )
             )
             Result.success(Unit)
@@ -260,6 +275,178 @@ class ScheduleRepository(
             require(taskId.isNotBlank()) { "Task ID must not be blank." }
             taskDao.deleteById(taskId = taskId, userId = userId)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Change how [taskId] repeats. Starting a rule makes this task the first of a new series;
+     * stopping (or changing) a rule removes the series' later occurrences and keeps past ones.
+     */
+    suspend fun setTaskRecurrence(userId: String, taskId: String, recurrence: TaskRecurrence): Result<Unit> {
+        return try {
+            authorizeUser(userId)
+            val task = taskDao.getById(taskId, userId) ?: return Result.failure(IllegalStateException("Task not found."))
+            if (TaskRecurrence.fromRaw(task.recurrence) == recurrence && (recurrence == TaskRecurrence.NONE || task.seriesId != null)) {
+                return Result.success(Unit)
+            }
+            task.seriesId?.let { oldSeries ->
+                taskDao.deleteSeriesAfter(userId, oldSeries, task.dateKey)
+                taskDao.endSeries(userId, oldSeries)
+            }
+            val now = System.currentTimeMillis()
+            if (recurrence == TaskRecurrence.NONE) {
+                taskDao.upsert(task.copy(recurrence = TaskRecurrence.NONE.name, updatedAtMillis = now))
+            } else {
+                val head = task.copy(recurrence = recurrence.name, seriesId = UUID.randomUUID().toString(), updatedAtMillis = now)
+                taskDao.upsertAll(listOf(head) + futureOccurrences(head, anchorDateKey = head.dateKey))
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Delete [task] and every later occurrence of its series, and stop it repeating. */
+    suspend fun deleteTaskAndFutureOccurrences(userId: String, task: ScheduleTask): Result<Int> {
+        return try {
+            authorizeUser(userId)
+            val series = task.seriesId ?: return deleteTask(userId, task.id).map { 1 }
+            val removedLater = taskDao.deleteSeriesAfter(userId, series, task.dateKey)
+            taskDao.deleteById(task.id, userId)
+            taskDao.endSeries(userId, series)
+            Result.success(removedLater + 1)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Keep every active series filled up to [RecurrenceRules.HORIZON_DAYS] ahead of today.
+     * Cheap when nothing is missing; called when the task screen opens.
+     */
+    suspend fun extendRecurringSeries(userId: String, todayKey: String = DateUtils.todayKey()): Result<Int> {
+        return try {
+            authorizeUser(userId)
+            val created = seriesExtensionLock.withLock { taskDao.getSeriesTasks(userId)
+                .groupBy { it.seriesId }
+                .values
+                .flatMap { occurrences ->
+                    val latest = occurrences.maxBy { it.dateKey }
+                    if (TaskRecurrence.fromRaw(latest.recurrence) == TaskRecurrence.NONE) emptyList()
+                    else futureOccurrences(
+                        latest,
+                        anchorDateKey = occurrences.minOf { it.dateKey },
+                        // Fill to today + horizon, never "latest + horizon" (that would grow on every launch).
+                        untilDateKey = DateUtils.offsetDateKey(todayKey, RecurrenceRules.HORIZON_DAYS)
+                    )
+                }
+                .also { if (it.isNotEmpty()) taskDao.upsertAll(it) }
+            }
+            Result.success(created.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Fresh, not-completed copies of [template] for its series dates after it, up to [untilDateKey].
+     * For a new series the default fills [RecurrenceRules.HORIZON_DAYS] past today or the start date.
+     */
+    private fun futureOccurrences(
+        template: TaskEntity,
+        anchorDateKey: String,
+        untilDateKey: String = DateUtils.offsetDateKey(maxOf(DateUtils.todayKey(), template.dateKey), RecurrenceRules.HORIZON_DAYS)
+    ): List<TaskEntity> {
+        val rule = TaskRecurrence.fromRaw(template.recurrence)
+        if (rule == TaskRecurrence.NONE || template.seriesId == null) return emptyList()
+        val until = untilDateKey
+        val now = System.currentTimeMillis()
+        return RecurrenceRules.occurrencesBetween(anchorDateKey, rule, afterDateKey = template.dateKey, untilDateKey = until)
+            .map { date ->
+                template.copy(
+                    id = UUID.randomUUID().toString(),
+                    dateKey = date,
+                    completed = false,
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
+            }
+    }
+
+    suspend fun exportBackup(userId: String): Result<BackupData> {
+        return try {
+            authorizeUser(userId)
+            Result.success(
+                BackupData(
+                    tasks = taskDao.getAllByUser(userId).map { it.toDomain() },
+                    habits = habitDao.getAllByUser(userId).map { it.toDomain() }
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Merge a backup into [userId]'s data: items with the same ID are updated, new ones added.
+     * Nothing is deleted. IDs owned by another local account get fresh IDs so they are never overwritten.
+     * Returns (tasks, habits) imported.
+     */
+    suspend fun importBackup(userId: String, data: BackupData): Result<Pair<Int, Int>> {
+        return try {
+            authorizeUser(userId)
+            val now = System.currentTimeMillis()
+            val foreignTaskIds = data.tasks.map { it.id }.chunked(500)
+                .flatMap { taskDao.findForeignIds(it, userId) }.toSet()
+            val foreignHabitIds = data.habits.map { it.id }.chunked(500)
+                .flatMap { habitDao.findForeignIds(it, userId) }.toSet()
+            val tasks = data.tasks.map { t ->
+                TaskEntity(
+                    id = if (t.id in foreignTaskIds) UUID.randomUUID().toString() else t.id,
+                    userId = userId,
+                    title = t.title.trim().take(120),
+                    notes = t.notes.trim().take(500),
+                    dateKey = t.dateKey,
+                    startMinute = t.startMinute.coerceIn(0L, 1439L),
+                    durationMinutes = t.durationMinutes.coerceIn(5L, 1440L),
+                    category = t.categoryEnum().name,
+                    priority = t.priorityEnum().name,
+                    completed = t.completed,
+                    reminderMinutesBefore = t.reminderEnum().minutesBefore,
+                    tags = normalizeTags(t.tags),
+                    createdAtMillis = t.createdAtMillis.takeIf { it > 0L } ?: now,
+                    updatedAtMillis = now,
+                    recurrence = t.recurrenceEnum().name,
+                    seriesId = t.seriesId
+                )
+            }
+            val habits = data.habits.map { h ->
+                HabitEntity(
+                    id = if (h.id in foreignHabitIds) UUID.randomUUID().toString() else h.id,
+                    userId = userId,
+                    title = h.title.trim().take(80),
+                    category = h.categoryEnum().name,
+                    preferredTime = h.preferredTimeEnum().name,
+                    completedDates = h.completedDates.filter { DATE_KEY_REGEX.matches(it) }.distinct().sorted().takeLast(365),
+                    createdAtMillis = h.createdAtMillis.takeIf { it > 0L } ?: now,
+                    updatedAtMillis = now
+                )
+            }
+            if (tasks.isNotEmpty()) taskDao.upsertAll(tasks)
+            if (habits.isNotEmpty()) habitDao.upsertAll(habits)
+            Result.success(tasks.size to habits.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

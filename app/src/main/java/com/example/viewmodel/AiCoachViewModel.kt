@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.ChatTurn
+import com.example.ai.CoachApiException
+import com.example.ai.CoachConnectionMode
+import com.example.ai.ProxyHealth
 import com.example.ai.CoachConfigStore
 import com.example.ai.CoachConnectionConfig
 import com.example.ai.CoachProviderPreset
@@ -31,28 +34,28 @@ enum class CoachRole(
 ) {
     SCHEDULE_COACH(
         displayName = "Schedule Coach",
-        modelBadge = "Qwen Plus",
+        modelBadge = "Balanced",
         tier = CoachModelTier.BALANCED,
         description = "Balanced daily planning & time-blocking advice",
         systemInstructionText = "You are DayFlow's Schedule Coach. Help the user organize daily tasks, prioritize high-impact work, add realistic buffer time, and prevent burnout. Keep replies concise, warm, and actionable. Whenever you propose tasks the user could schedule today, include 1-3 lines formatted like `- [25m] Task title`."
     ),
     QUICK_SPRINT(
         displayName = "Quick Sprint",
-        modelBadge = "Qwen Turbo",
+        modelBadge = "Fast",
         tier = CoachModelTier.FAST,
         description = "Ultra-fast micro-plans & rapid answers",
         systemInstructionText = "You are DayFlow's Quick Sprint assistant. Give crisp 2-4 bullet action steps so the user can start immediately. When proposing actionable blocks, include lines formatted like `- [15m] Task title`."
     ),
     DEEP_STRATEGIST(
         displayName = "Deep Strategist",
-        modelBadge = "Qwen Max",
+        modelBadge = "Deep",
         tier = CoachModelTier.DEEP,
         description = "Deep reasoning for complex goals & tradeoffs",
         systemInstructionText = "You are DayFlow's Deep Strategist. Analyze complex goals, resolve competing deadlines, sequence deep-work blocks, and explain prioritization tradeoffs clearly. When proposing tasks, format 1-3 lines like `- [45m] Task title`."
     ),
     WORKFLOW_ARCHITECT(
         displayName = "Workflow Architect",
-        modelBadge = "Qwen Plus",
+        modelBadge = "Balanced",
         tier = CoachModelTier.BALANCED,
         description = "Structured routines & habit systems",
         systemInstructionText = "You are DayFlow's Workflow Architect. Design structured routines combining scheduled tasks, daily habits, and recovery breaks. Include actionable lines formatted like `- [30m] Task title` when suggesting schedule blocks."
@@ -98,7 +101,8 @@ data class AiCoachScreenState(
     val messages: List<CoachChatMessage> = emptyList(),
     val status: CoachChatUiState = CoachChatUiState.Idle,
     val lastFailedPrompt: String? = null,
-    val connectionConfig: CoachConnectionConfig = CoachConnectionConfig()
+    val connectionConfig: CoachConnectionConfig = CoachConnectionConfig(),
+    val proxyHealth: ProxyHealth = ProxyHealth.Unknown
 )
 
 class AiCoachViewModel(application: Application) : AndroidViewModel(application) {
@@ -110,9 +114,16 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
     )
     val uiState: StateFlow<AiCoachScreenState> = _uiState.asStateFlow()
 
+    private var lastHealthTarget: String? = null
+
     init {
         viewModelScope.launch {
             configStore.config.collect { cfg ->
+                val healthTarget = if (cfg.activeMode == CoachConnectionMode.PROXY) cfg.proxyUrl.trim() else null
+                if (healthTarget != lastHealthTarget) {
+                    lastHealthTarget = healthTarget
+                    refreshProxyHealth()
+                }
                 _uiState.update { state ->
                     val clearedError = if (cfg.isReady &&
                         state.status is CoachChatUiState.Error &&
@@ -125,6 +136,20 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
                     state.copy(connectionConfig = cfg, status = clearedError)
                 }
             }
+        }
+    }
+
+    /** Ask the proxy whether it has a provider key, so setup problems show before the first message. */
+    fun refreshProxyHealth() {
+        val cfg = configStore.config.value
+        if (cfg.activeMode != CoachConnectionMode.PROXY) {
+            _uiState.update { it.copy(proxyHealth = ProxyHealth.Unknown) }
+            return
+        }
+        _uiState.update { it.copy(proxyHealth = ProxyHealth.Checking) }
+        viewModelScope.launch {
+            val health = QwenStreamClient.checkProxyHealth(cfg.proxyUrl)
+            _uiState.update { it.copy(proxyHealth = health) }
         }
     }
 
@@ -201,8 +226,17 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
         }
 
         val role = _uiState.value.selectedRole
-        val modelId = resolveModel(role, currentConfig.providerPreset)
-        val priorHistory = _uiState.value.messages
+        val modelId = modelFor(role, currentConfig)
+        // Retrying a failed prompt: drop the earlier copy so the chat doesn't show it twice.
+        val baseMessages = _uiState.value.messages.let { msgs ->
+            val last = msgs.lastOrNull()
+            if (trimmed == _uiState.value.lastFailedPrompt && last?.author == ChatAuthor.USER && last.text == trimmed) {
+                msgs.dropLast(1)
+            } else {
+                msgs
+            }
+        }
+        val priorHistory = baseMessages
             .filter { !it.isStreaming && it.text.isNotBlank() }
             .takeLast(10)
             .map { msg ->
@@ -227,7 +261,7 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
 
         _uiState.update {
             it.copy(
-                messages = it.messages + userMessage + placeholderModelMessage,
+                messages = baseMessages + userMessage + placeholderModelMessage,
                 status = CoachChatUiState.Loading,
                 lastFailedPrompt = null
             )
@@ -257,7 +291,7 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
                     ).collect { chunk ->
                         if (chunk.isNotEmpty()) {
                             accumulated.append(chunk)
-                            val partial = accumulated.toString()
+                            val partial = stripReasoning(accumulated.toString())
                             _uiState.update { state ->
                                 state.copy(
                                     status = CoachChatUiState.Streaming(partial),
@@ -268,7 +302,7 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
-                    accumulated.toString().trim()
+                    stripReasoning(accumulated.toString()).trim()
                 }
 
                 if (fullText.isNotEmpty()) {
@@ -307,6 +341,17 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: CoachApiException) {
+                Log.e(TAG, "Coach request rejected (HTTP ${e.httpStatus})", e)
+                if (e.message == QwenStreamClient.MISSING_SERVER_KEY_MESSAGE) {
+                    _uiState.update { it.copy(proxyHealth = ProxyHealth.NeedsServerKey) }
+                }
+                handleFailure(
+                    streamingId = streamingId,
+                    failedPrompt = trimmed,
+                    message = e.message ?: "Request failed.",
+                    isConfigurationIssue = e.isConfigurationIssue
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Qwen coach request failed", e)
                 val msg = formatCoachErrorMessage(e.localizedMessage.orEmpty())
@@ -373,6 +418,30 @@ class AiCoachViewModel(application: Application) : AndroidViewModel(application)
             """^\s*(?:[-*•]|\d+[.)])\s*\[(\d{1,3})\s*(?:m|min|mins|minutes)?\]\s*(.+)$""",
             RegexOption.IGNORE_CASE
         )
+
+        /**
+         * In proxy mode send tier aliases and let the server pick the model (it can be changed there
+         * without an app update). With a personal key, use the preset's concrete model IDs.
+         */
+        fun modelFor(role: CoachRole, config: CoachConnectionConfig): String =
+            if (config.activeMode == CoachConnectionMode.PROXY) {
+                when (role.tier) {
+                    CoachModelTier.FAST -> "qwen-turbo"
+                    CoachModelTier.BALANCED -> "qwen-plus"
+                    CoachModelTier.DEEP -> "qwen-max"
+                }
+            } else {
+                resolveModel(role, config.providerPreset)
+            }
+
+        private val THINK_BLOCK_REGEX = Regex("(?s)<think>.*?</think>")
+
+        /** Remove reasoning-model "<think>" output, including a still-open block while streaming. */
+        fun stripReasoning(text: String): String {
+            val closedRemoved = THINK_BLOCK_REGEX.replace(text, "")
+            val openIdx = closedRemoved.indexOf("<think>")
+            return (if (openIdx >= 0) closedRemoved.substring(0, openIdx) else closedRemoved).trimStart()
+        }
 
         fun resolveModel(role: CoachRole, preset: CoachProviderPreset): String = when (role.tier) {
             CoachModelTier.FAST -> preset.fastModel

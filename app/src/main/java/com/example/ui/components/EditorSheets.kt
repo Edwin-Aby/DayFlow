@@ -26,6 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -86,6 +90,7 @@ import com.example.model.ReminderOption
 import com.example.model.ScheduleTask
 import com.example.model.TaskCategory
 import com.example.model.TaskPriority
+import com.example.model.TaskRecurrence
 import com.example.model.ThemeMode
 import com.example.notifications.DayFlowNotificationManager
 import com.example.ui.theme.LocalDayFlowColors
@@ -107,9 +112,11 @@ fun TaskEditorSheet(
         category: TaskCategory,
         priority: TaskPriority,
         reminderOption: ReminderOption,
-        tags: List<String>
+        tags: List<String>,
+        recurrence: TaskRecurrence
     ) -> Unit,
-    onDelete: ((ScheduleTask) -> Unit)? = null
+    onDelete: ((ScheduleTask) -> Unit)? = null,
+    onDeleteFuture: ((ScheduleTask) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -139,6 +146,10 @@ fun TaskEditorSheet(
         mutableStateOf(existingTask?.tags ?: emptyList())
     }
     var tagInput by remember { mutableStateOf("") }
+    var recurrence by remember(existingTask) {
+        mutableStateOf(existingTask?.recurrenceEnum() ?: TaskRecurrence.NONE)
+    }
+    var showDeleteChoice by remember { mutableStateOf(false) }
 
     var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -175,7 +186,10 @@ fun TaskEditorSheet(
                 )
                 if (existingTask != null && onDelete != null) {
                     TextButton(
-                        onClick = { onDelete(existingTask) },
+                        onClick = {
+                            if (existingTask.isRecurring && onDeleteFuture != null) showDeleteChoice = true
+                            else onDelete(existingTask)
+                        },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         ),
@@ -393,7 +407,40 @@ fun TaskEditorSheet(
             Spacer(Modifier.height(16.dp))
 
             Text(
-                text = "Local Notification Reminder",
+                text = "Repeat",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TaskRecurrence.entries.forEach { option ->
+                    FilterChip(
+                        selected = recurrence == option,
+                        onClick = { recurrence = option },
+                        leadingIcon = if (option != TaskRecurrence.NONE && recurrence == option) {
+                            { Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        label = { Text(option.displayName) },
+                        modifier = Modifier.testTag("repeat_${option.name}")
+                    )
+                }
+            }
+            if (existingTask?.isRecurring == true && recurrence != existingTask.recurrenceEnum()) {
+                Text(
+                    text = if (recurrence == TaskRecurrence.NONE) "Later occurrences will be removed." else "Later occurrences will follow the new rule.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "Reminder",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -498,7 +545,8 @@ fun TaskEditorSheet(
                         category,
                         priority,
                         reminderOption,
-                        tags
+                        tags,
+                        recurrence
                     )
                 },
                 shape = MaterialTheme.shapes.medium,
@@ -515,6 +563,23 @@ fun TaskEditorSheet(
                 )
             }
         }
+    }
+
+    if (showDeleteChoice && existingTask != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteChoice = false },
+            title = { Text("Delete repeating task") },
+            text = { Text("\"${existingTask.title}\" repeats ${existingTask.recurrenceEnum().displayName.lowercase()}.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { showDeleteChoice = false; onDeleteFuture?.invoke(existingTask) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("This and future") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteChoice = false; onDelete?.invoke(existingTask) }) { Text("Only this one") }
+            }
+        )
     }
 
     if (showTimePicker) {
@@ -781,7 +846,10 @@ fun ProfileAndNotificationsSheet(
     onRequestNotificationPermission: () -> Unit,
     onSendTestNotification: () -> Unit,
     onSignOut: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onAddWidget: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -1273,6 +1341,74 @@ fun ProfileAndNotificationsSheet(
                             }
                         )
                     }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(14.dp))
+
+            if (onAddWidget != null) {
+                Text(
+                    text = "Home-screen widget",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "See your next tasks and check off habits without opening the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onAddWidget,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_widget_button")
+                ) {
+                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add to home screen")
+                }
+                Spacer(Modifier.height(18.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(14.dp))
+            }
+
+            Text(
+                text = "Backup & restore",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Save your tasks and habits to a file (Downloads, Drive…) and restore them on any phone. " +
+                    "Restoring merges into this account; nothing is deleted. Passwords are never included.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onExportBackup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("export_backup_button")
+                ) {
+                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Back up")
+                }
+                OutlinedButton(
+                    onClick = onImportBackup,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("import_backup_button")
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Restore")
                 }
             }
 

@@ -4,9 +4,31 @@
 
 ## Screenshots
 
-| Schedule (light) | Schedule (dark) | Focus Sanctuary | Rewards & Badges | AI Coach |
-|---|---|---|---|---|
-| ![Schedule light](docs/screenshots/schedule-light.jpg) | ![Schedule dark](docs/screenshots/schedule-dark.jpg) | ![Focus](docs/screenshots/focus-light.jpg) | ![Summary](docs/screenshots/summary-dark.jpg) | ![Coach](docs/screenshots/coach-dark.jpg) |
+| Today | Plan | AI Coach | Home-screen widget |
+|---|---|---|---|
+| ![Today](docs/screenshots/today.jpg) | ![Plan](docs/screenshots/plan.jpg) | ![Coach](docs/screenshots/coach-setup.jpg) | ![Widget](docs/screenshots/widget.jpg) |
+
+## What's new (v2)
+
+- **Today home**: greeting, *Up next* card with one-tap **Start focus / Done**, daily progress (tasks, focus minutes, habits), habit check-offs and the rest of today at a glance. Points & badges open from the progress card.
+- **Quick add**: type a whole task in one line and see it understood before you save:
+  `Gym tomorrow 6pm 45m #health !high` · `Standup weekdays 9am 15m` · `Team sync every monday 10am`
+  (dates: today/tomorrow/weekday/"next fri"; times: 6pm, 18:00, noon, "at 6"; durations: 45m, 1h30m, 1.5h; `#tags` (a tag naming a category sets it); `!high/!med/!low`; repeat: daily, weekdays, weekly, every monday). With no time it goes into your next free slot.
+- **Recurring tasks**: Repeat → every day / weekdays / every week, in the editor or quick add. Editing one occurrence keeps the series; deleting asks *only this one* or *this and future*.
+- **Home-screen widget**: next tasks with tap-to-complete and habit check-offs, updating live. Add it from **Profile → Add to home screen**.
+- **Backup & restore**: Profile → *Back up* writes a JSON file you choose (Downloads, Drive…); *Restore* merges it into your account (nothing deleted, no passwords in the file).
+- **Clean, minimal design**: flat surfaces, consistent type, 5 clear tabs (**Today · Plan · Focus · Habits · Coach**), search & filters tucked behind a button, no always-animating background (better battery).
+- **AI Coach**: shows whether the AI server is actually ready (not just "connected"), explains setup when it isn't, Retry no longer duplicates messages, and models updated after Groq retired the old ones.
+
+## AI Coach setup (free, ~3 minutes)
+
+The coach talks to the Cloudflare Worker in [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js), which holds the AI key so it is never inside the APK.
+
+1. Create a free key at **console.groq.com** → *API Keys* (starts with `gsk_`).
+2. Cloudflare dashboard → **Workers & Pages → dayflow → Settings → Variables and Secrets** → add a **Secret** named `AI_API_KEY` with that key → Deploy.
+3. In the app, open **Coach → Check again**. The status changes to *Free AI coach ready*.
+
+Optional Text variables `MODEL_FAST`, `MODEL_BALANCED`, `MODEL_DEEP` override the model per tier (default `openai/gpt-oss-20b` / `openai/gpt-oss-120b` / `openai/gpt-oss-120b`), so a model retirement can be fixed from the dashboard without an app update. Users can also skip the server and paste their own key in **Coach → Configure**.
 
 ---
 

@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Timer
@@ -101,6 +102,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -198,6 +200,10 @@ fun ScheduleScreen(
         DateUtils.weekDayKeys(uiState.selectedDateKey)
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    // Search & filters stay tucked away until asked for (or while one is active).
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val searchVisible = searchOpen || uiState.searchQuery.isNotBlank() ||
+        uiState.selectedCategory != null || uiState.selectedPriority != null
 
     val nowMinute = remember(uiState.selectedDateKey, clockMinuteTick) {
         val cal = Calendar.getInstance()
@@ -231,7 +237,16 @@ fun ScheduleScreen(
                     onToggleTheme = onToggleTheme,
                     onJumpToToday = onJumpToToday,
                     onOpenDatePicker = { showDatePicker = true },
-                    onOpenProfile = onOpenProfile
+                    onOpenProfile = onOpenProfile,
+                    isSearchOpen = searchVisible,
+                    onToggleSearch = {
+                        if (searchVisible) {
+                            onClearFilters()
+                            searchOpen = false
+                        } else {
+                            searchOpen = true
+                        }
+                    }
                 )
             }
 
@@ -305,7 +320,7 @@ fun ScheduleScreen(
                 }
             }
 
-            item(key = "search_bar") {
+            if (searchVisible) item(key = "search_bar") {
                 GlobalSearchSection(
                     searchQuery = uiState.searchQuery,
                     searchScopeAllDays = uiState.searchScopeAllDays,
@@ -319,7 +334,7 @@ fun ScheduleScreen(
 
             // Filters are noise on an empty day; keep them while any filter is active so it can be cleared.
             val hasActiveFilter = uiState.selectedCategory != null || uiState.selectedPriority != null
-            if (uiState.allDayTaskCount > 0 || hasActiveFilter) {
+            if (searchVisible && (uiState.allDayTaskCount > 0 || hasActiveFilter || uiState.isGlobalSearchActive)) {
                 item(key = "filters") {
                     ScheduleFilterSection(
                         selectedCategory = uiState.selectedCategory,
@@ -538,7 +553,9 @@ private fun ScheduleTopHeader(
     onToggleTheme: () -> Unit,
     onJumpToToday: () -> Unit,
     onOpenDatePicker: () -> Unit,
-    onOpenProfile: () -> Unit
+    onOpenProfile: () -> Unit,
+    isSearchOpen: Boolean = false,
+    onToggleSearch: () -> Unit = {}
 ) {
     val greeting = remember {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -557,7 +574,7 @@ private fun ScheduleTopHeader(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "$greeting • DAYFLOW",
+                    text = "Plan",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -600,12 +617,12 @@ private fun ScheduleTopHeader(
                     }
                 }
                 LiquidGlassIconButton(
-                    icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    contentDescription = if (isDarkTheme) "Switch to Light mode" else "Switch to Dark mode",
+                    icon = if (isSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (isSearchOpen) "Close search and filters" else "Search and filter tasks",
                     isDarkTheme = isDarkTheme,
-                    onClick = onToggleTheme,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("theme_cycle_button")
+                    onClick = onToggleSearch,
+                    tint = if (isSearchOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("toggle_search_button")
                 )
                 LiquidGlassIconButton(
                     icon = Icons.Rounded.CalendarMonth,
@@ -624,19 +641,6 @@ private fun ScheduleTopHeader(
                     modifier = Modifier.testTag("open_profile_button")
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FlowPointsPill(rewardSummary = rewardSummary)
-            Text(
-                text = "${rewardSummary.levelTitle} · ${rewardSummary.unlockedBadgeCount}/${rewardSummary.badges.size} badges",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -1148,7 +1152,7 @@ private fun DayMomentumCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1511,7 +1515,7 @@ private fun TaskTimelineRow(
                     else -> MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
                 }
             ),
-            elevation = CardDefaults.cardElevation(defaultElevation = if (task.completed) 0.dp else 3.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = liquidLensBorder(
                 isDarkTheme = isDarkTheme,
                 accent = if (isFocused) MaterialTheme.colorScheme.primary else catColor.copy(alpha = 0.55f),
@@ -1713,6 +1717,14 @@ private fun TaskTimelineRow(
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
+                            }
+                            if (task.isRecurring) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Repeat,
+                                    contentDescription = "Repeats ${task.recurrenceEnum().displayName.lowercase()}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
                             }
                         }
 
@@ -2034,16 +2046,21 @@ private fun ScheduleEmptyState(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!hasActiveFilters) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_morning_hero),
-                    contentDescription = "Calm morning planner illustration",
-                    contentScale = ContentScale.Crop,
+                // Compact icon instead of the large hero image (the same art already greets users at sign-in).
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                )
-                Spacer(Modifier.height(16.dp))
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
 
             Text(

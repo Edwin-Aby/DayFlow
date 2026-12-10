@@ -194,8 +194,8 @@ private class NoOpReminderScheduler : ReminderScheduler {
     override fun cancelAllTracked() = Unit
 }
 
-private class FakeTaskDao : TaskDao {
-    private val store = MutableStateFlow<List<TaskEntity>>(emptyList())
+internal class FakeTaskDao : TaskDao {
+    val store = MutableStateFlow<List<TaskEntity>>(emptyList())
 
     override fun observeByUser(userId: String): Flow<List<TaskEntity>> =
         store.map { list ->
@@ -228,10 +228,34 @@ private class FakeTaskDao : TaskDao {
     override suspend fun deleteById(taskId: String, userId: String) {
         store.value = store.value.filterNot { it.id == taskId && it.userId == userId }
     }
+
+    override suspend fun getAllByUser(userId: String): List<TaskEntity> =
+        store.value.filter { it.userId == userId }
+
+    override suspend fun getSeriesTasks(userId: String): List<TaskEntity> =
+        store.value.filter { it.userId == userId && it.seriesId != null }
+
+    override suspend fun upsertAll(tasks: List<TaskEntity>) {
+        val ids = tasks.map { it.id }.toSet()
+        store.value = store.value.filterNot { it.id in ids } + tasks
+    }
+
+    override suspend fun deleteSeriesAfter(userId: String, seriesId: String, afterDateKey: String): Int {
+        val before = store.value.size
+        store.value = store.value.filterNot { it.userId == userId && it.seriesId == seriesId && it.dateKey > afterDateKey }
+        return before - store.value.size
+    }
+
+    override suspend fun findForeignIds(ids: List<String>, userId: String): List<String> =
+        store.value.filter { it.id in ids && it.userId != userId }.map { it.id }
+
+    override suspend fun endSeries(userId: String, seriesId: String) {
+        store.value = store.value.map { if (it.userId == userId && it.seriesId == seriesId) it.copy(recurrence = "NONE") else it }
+    }
 }
 
-private class FakeHabitDao : HabitDao {
-    private val store = MutableStateFlow<List<HabitEntity>>(emptyList())
+internal class FakeHabitDao : HabitDao {
+    val store = MutableStateFlow<List<HabitEntity>>(emptyList())
 
     override fun observeByUser(userId: String): Flow<List<HabitEntity>> =
         store.map { list -> list.filter { it.userId == userId } }
@@ -245,5 +269,16 @@ private class FakeHabitDao : HabitDao {
 
     override suspend fun deleteById(habitId: String, userId: String) {
         store.value = store.value.filterNot { it.id == habitId && it.userId == userId }
+    }
+
+    override suspend fun getAllByUser(userId: String): List<HabitEntity> =
+        store.value.filter { it.userId == userId }
+
+    override suspend fun findForeignIds(ids: List<String>, userId: String): List<String> =
+        store.value.filter { it.id in ids && it.userId != userId }.map { it.id }
+
+    override suspend fun upsertAll(habits: List<HabitEntity>) {
+        val ids = habits.map { it.id }.toSet()
+        store.value = store.value.filterNot { it.id in ids } + habits
     }
 }

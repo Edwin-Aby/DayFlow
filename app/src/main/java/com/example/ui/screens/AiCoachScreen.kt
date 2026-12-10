@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.CoachConnectionMode
+import com.example.ai.ProxyHealth
 import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
@@ -110,7 +111,8 @@ fun AiCoachScreen(
     onApplySuggestedTask: (messageId: String, suggestionIndex: Int, suggestion: CoachSuggestedTask) -> Unit,
     onClearChat: () -> Unit,
     onOpenProfile: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCheckConnection: () -> Unit = {}
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -145,7 +147,7 @@ fun AiCoachScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "FREE QWEN PRODUCTIVITY COACH",
+                        text = "AI PRODUCTIVITY COACH",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -189,10 +191,20 @@ fun AiCoachScreen(
                 }
             }
 
-            // Connection Mode Status Pill
+            // Connection Mode Status Pill — reflects the proxy's real health, not just "a URL is set".
             val cfg = uiState.connectionConfig
+            val health = uiState.proxyHealth
+            val isProxy = cfg.activeMode == CoachConnectionMode.PROXY
+            val serverProblem = isProxy && (health is ProxyHealth.NeedsServerKey || health is ProxyHealth.Unreachable)
+            val statusText = when {
+                !isProxy -> cfg.activeEndpointSummary
+                health is ProxyHealth.Checking -> "Checking AI server…"
+                health is ProxyHealth.NeedsServerKey -> "AI server needs setup"
+                health is ProxyHealth.Unreachable -> "Can't reach AI server"
+                else -> "Free AI coach ready"
+            }
             Surface(
-                color = if (cfg.isReady) {
+                color = if (cfg.isReady && !serverProblem) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.42f else 0.48f)
                 } else {
                     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkTheme) 0.44f else 0.56f)
@@ -219,7 +231,7 @@ fun AiCoachScreen(
                     ) {
                         Icon(
                             imageVector = when (cfg.activeMode) {
-                                CoachConnectionMode.PROXY -> Icons.Rounded.CloudDone
+                                CoachConnectionMode.PROXY -> if (serverProblem) Icons.Rounded.CloudOff else Icons.Rounded.CloudDone
                                 CoachConnectionMode.BYOK -> Icons.Rounded.Key
                                 CoachConnectionMode.UNCONFIGURED -> Icons.Rounded.CloudOff
                             },
@@ -233,7 +245,7 @@ fun AiCoachScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = cfg.activeEndpointSummary,
+                            text = statusText,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -249,7 +261,7 @@ fun AiCoachScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(if (cfg.isReady) "Configure" else "Connect Free")
+                        Text(if (cfg.isReady && !serverProblem) "Configure" else "Set up")
                     }
                 }
             }
@@ -293,8 +305,16 @@ fun AiCoachScreen(
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
 
-            // Error banner if last request failed
-            AnimatedVisibility(visible = uiState.status is CoachChatUiState.Error) {
+            // Server not set up: explain once, up front, with a way forward.
+            AnimatedVisibility(visible = isProxy && health is ProxyHealth.NeedsServerKey) {
+                CoachServerSetupCard(onUseOwnKey = onOpenProfile, onCheckAgain = onCheckConnection)
+            }
+
+            // Error banner if last request failed (the setup card already covers a missing server key)
+            AnimatedVisibility(
+                visible = uiState.status is CoachChatUiState.Error &&
+                    !(isProxy && health is ProxyHealth.NeedsServerKey)
+            ) {
                 val errState = uiState.status as? CoachChatUiState.Error
                 val errMsg = errState?.message ?: ""
                 Surface(
@@ -473,7 +493,7 @@ private fun CoachWelcomeCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -517,7 +537,7 @@ private fun CoachWelcomeCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (isReady) {
-                        "Powered by ${role.modelBadge} with live awareness of today's tasks, streaks, and one-tap schedule apply."
+                        "${role.modelBadge} mode · knows today's tasks and habits, and can add its suggestions to your schedule in one tap."
                     } else {
                         "Paste your free Cloudflare Proxy URL (zero key on device) or add your own Qwen / OpenRouter / Groq key in Preferences."
                     },
@@ -730,5 +750,36 @@ private fun PulsingThinkingDots() {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+
+@Composable
+private fun CoachServerSetupCard(onUseOwnKey: () -> Unit, onCheckAgain: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .testTag("coach_server_setup_card")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "The free AI server isn't set up yet",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Text(
+                text = "It's missing its AI provider key. You can chat right now with your own free Groq key " +
+                    "(console.groq.com, no card needed), or wait for the server to be set up.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.Button(onClick = onUseOwnKey) { Text("Use my own key") }
+                androidx.compose.material3.OutlinedButton(onClick = onCheckAgain) { Text("Check again") }
+            }
+        }
     }
 }

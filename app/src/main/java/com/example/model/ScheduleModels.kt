@@ -48,6 +48,21 @@ enum class ReminderOption(val minutesBefore: Long, val label: String) {
     }
 }
 
+/**
+ * How a task repeats. Recurring tasks are stored as real per-day copies sharing a seriesId, so
+ * completion, reminders, search and stats treat each occurrence like any other task.
+ */
+enum class TaskRecurrence(val displayName: String) {
+    NONE("Doesn't repeat"),
+    DAILY("Every day"),
+    WEEKDAYS("Weekdays"),
+    WEEKLY("Every week");
+
+    companion object {
+        fun fromRaw(raw: String?): TaskRecurrence = entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
 enum class HabitTimeOfDay(val displayName: String) {
     MORNING("Morning"),
     AFTERNOON("Afternoon"),
@@ -80,11 +95,15 @@ data class ScheduleTask(
     val reminderMinutesBefore: Long = ReminderOption.FIFTEEN_MIN.minutesBefore,
     val tags: List<String> = emptyList(),
     val createdAtMillis: Long = 0L,
-    val updatedAtMillis: Long = 0L
+    val updatedAtMillis: Long = 0L,
+    val recurrence: String = TaskRecurrence.NONE.name,
+    val seriesId: String? = null
 ) {
     fun categoryEnum(): TaskCategory = TaskCategory.fromRaw(category)
     fun priorityEnum(): TaskPriority = TaskPriority.fromRaw(priority)
     fun reminderEnum(): ReminderOption = ReminderOption.fromMinutes(reminderMinutesBefore)
+    fun recurrenceEnum(): TaskRecurrence = TaskRecurrence.fromRaw(recurrence)
+    val isRecurring: Boolean get() = seriesId != null && recurrenceEnum() != TaskRecurrence.NONE
 }
 
 data class DailyHabit(
