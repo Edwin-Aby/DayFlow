@@ -79,7 +79,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
 import com.example.viewmodel.HabitsDashboardUiState
@@ -279,7 +279,7 @@ private fun HabitStreakProgressCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.80f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -324,7 +324,7 @@ private fun HabitStreakProgressCard(
                         Text(
                             text = "${uiState.completedTodayCount}/${uiState.totalHabitsCount}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = NumeralFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onSurface
@@ -493,7 +493,7 @@ private fun HabitStreakCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(
             isDarkTheme = isDarkTheme,
             accent = if (isDoneToday) MaterialTheme.colorScheme.primary else catColor.copy(alpha = 0.45f)

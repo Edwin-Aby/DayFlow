@@ -10,11 +10,23 @@
  *   UPSTREAM_URL     (Text)    Optional override; auto-detected from AI_API_KEY prefix if omitted
  *   DEFAULT_MODEL    (Text)    Optional override (e.g. "qwen/qwen3-32b:free" or "qwen-plus")
  *   ALLOWED_MODELS   (Text)    Optional comma-separated allowlist
+ *   MODEL_FAST / MODEL_BALANCED / MODEL_DEEP (Text)
+ *                              Optional per-tier model IDs. Use these when a provider retires a
+ *                              model, so no code change or app update is needed.
  */
 
 const DASHSCOPE_UPSTREAM = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
 const OPENROUTER_UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
+const GEMINI_UPSTREAM = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+// Google AI Studio keys (free tier). The "-latest" aliases follow Google's current Flash models,
+// so model renames don't break the coach.
+const GEMINI_MODEL_MAP = {
+  "qwen-turbo": "gemini-flash-lite-latest",
+  "qwen-plus": "gemini-flash-latest",
+  "qwen-max": "gemini-flash-latest",
+};
 
 const OPENROUTER_MODEL_MAP = {
   "qwen-turbo": "qwen/qwen-2.5-7b-instruct:free",
@@ -22,11 +34,16 @@ const OPENROUTER_MODEL_MAP = {
   "qwen-max": "qwen/qwen3-235b-a22b:free",
 };
 
+// Groq retired qwen3-32b and the llama-3.x models for free/developer tiers in mid-2026
+// (console.groq.com/docs/deprecations, checked 2026-12-10). GPT-OSS are Groq's recommended replacements.
 const GROQ_MODEL_MAP = {
-  "qwen-turbo": "llama-3.1-8b-instant",
-  "qwen-plus": "qwen/qwen3-32b",
-  "qwen-max": "llama-3.3-70b-versatile",
+  "qwen-turbo": "openai/gpt-oss-20b",
+  "qwen-plus": "openai/gpt-oss-120b",
+  "qwen-max": "openai/gpt-oss-120b",
 };
+
+// The app sends tier aliases; map them to the env override for that tier when set.
+const TIER_ENV = { "qwen-turbo": "MODEL_FAST", "qwen-plus": "MODEL_BALANCED", "qwen-max": "MODEL_DEEP" };
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -57,11 +74,14 @@ function resolveUpstreamUrl(env) {
   const key = (env.AI_API_KEY || "").trim();
   if (key.startsWith("sk-or-")) return OPENROUTER_UPSTREAM;
   if (key.startsWith("gsk_")) return GROQ_UPSTREAM;
+  if (key.startsWith("AIza")) return GEMINI_UPSTREAM;
   return DASHSCOPE_UPSTREAM;
 }
 
 function resolveUpstreamModel(requestedModel, upstreamUrl, env) {
   const base = requestedModel || env.DEFAULT_MODEL || "qwen-plus";
+  const tierOverride = TIER_ENV[base] && env[TIER_ENV[base]] ? env[TIER_ENV[base]].trim() : "";
+  if (tierOverride) return tierOverride;
   const allowed = env.ALLOWED_MODELS
     ? env.ALLOWED_MODELS.split(",").map((m) => m.trim()).filter(Boolean)
     : null;
@@ -71,6 +91,8 @@ function resolveUpstreamModel(requestedModel, upstreamUrl, env) {
     chosen = OPENROUTER_MODEL_MAP[base] || (base.includes("/") ? base : (env.DEFAULT_MODEL || "qwen/qwen3-32b:free"));
   } else if (upstreamUrl.includes("groq.com")) {
     chosen = GROQ_MODEL_MAP[base] || (env.DEFAULT_MODEL || base);
+  } else if (upstreamUrl.includes("generativelanguage.googleapis.com")) {
+    chosen = GEMINI_MODEL_MAP[base] || (env.DEFAULT_MODEL || base);
   }
 
   if (allowed && allowed.length > 0 && !allowed.includes(chosen)) {
@@ -90,7 +112,9 @@ export default {
         ? "openrouter"
         : upstreamUrl.includes("groq.com")
           ? "groq"
-          : "dashscope";
+          : upstreamUrl.includes("generativelanguage.googleapis.com")
+            ? "gemini"
+            : "dashscope";
       return Response.json(
         {
           ok: true,
@@ -107,7 +131,11 @@ export default {
     }
     if (!env.AI_API_KEY) {
       return Response.json(
-        { error: "Server misconfigured: missing AI_API_KEY secret." },
+        {
+          error:
+            "AI Coach server isn't set up yet: the AI_API_KEY secret is missing on the Cloudflare Worker.",
+          code: "missing_api_key",
+        },
         { status: 500, headers: CORS_HEADERS }
       );
     }
@@ -145,16 +173,24 @@ export default {
       upstreamHeaders["X-Title"] = "DayFlow";
     }
 
+    const upstreamBody = {
+      model,
+      messages,
+      stream: payload.stream !== false,
+      max_tokens: Math.min(Number(payload.max_tokens) || 1024, 1500),
+      temperature: typeof payload.temperature === "number" ? payload.temperature : 0.6,
+    };
+    // Reasoning models otherwise stream their hidden "thinking" into the chat.
+    // GPT-OSS uses include_reasoning; other Groq reasoning models use reasoning_format.
+    if (upstreamUrl.includes("groq.com")) {
+      if (model.startsWith("openai/gpt-oss")) upstreamBody.include_reasoning = false;
+      else if (model.startsWith("qwen/")) upstreamBody.reasoning_format = "hidden";
+    }
+
     const upstreamResp = await fetch(upstreamUrl, {
       method: "POST",
       headers: upstreamHeaders,
-      body: JSON.stringify({
-        model,
-        messages,
-        stream: payload.stream !== false,
-        max_tokens: Math.min(Number(payload.max_tokens) || 1024, 1500),
-        temperature: typeof payload.temperature === "number" ? payload.temperature : 0.6,
-      }),
+      body: JSON.stringify(upstreamBody),
     });
 
     const headers = new Headers(CORS_HEADERS);

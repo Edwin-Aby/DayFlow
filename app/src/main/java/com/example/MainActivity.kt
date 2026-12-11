@@ -103,6 +103,24 @@ import com.example.ui.components.ProfileAndNotificationsSheet
 import com.example.ui.components.RewardCelebrationOverlay
 import com.example.ui.components.TaskEditorSheet
 import com.example.ui.components.bounceScale
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import com.example.ui.screens.TodayOverview
+import com.example.widget.DayFlowWidget
+import com.example.ui.screens.TodayScreen
+import kotlinx.coroutines.delay
 import com.example.ui.screens.AiCoachScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FocusScreen
@@ -116,10 +134,10 @@ import com.example.viewmodel.ScheduleViewModel
 import com.example.viewmodel.TaskViewModel
 
 private enum class DayFlowTab {
+    TODAY,
     SCHEDULE,
     FOCUS,
     HABITS,
-    SUMMARY,
     COACH
 }
 
@@ -197,6 +215,11 @@ fun AppContent(
         authManager.restoreSession()
     }
 
+    // Keep the home-screen widget in step with who is signed in.
+    LaunchedEffect(currentSession?.userId) {
+        DayFlowWidget.refresh(context)
+    }
+
     val toggleLightDark: () -> Unit = {
         onSelectThemeMode(if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK)
     }
@@ -239,6 +262,7 @@ fun AppContent(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) // WindowInsets.isImeVisible
 @Composable
 private fun DayFlowMainScreen(
     session: LocalUserSession,
@@ -309,15 +333,22 @@ private fun DayFlowMainScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Refresh the home-screen widget after task/habit changes (short delay coalesces bursts of edits).
+    LaunchedEffect(currentTasks, currentHabits) {
+        delay(400)
+        DayFlowWidget.refresh(context)
+    }
+
     LaunchedEffect(taskViewModel) {
         taskViewModel.feedbackEvents.collect { event ->
+            val hasUndo = event.canUndoDelete || event.undo != null
             val result = snackbarHostState.showSnackbar(
                 message = event.message,
-                actionLabel = if (event.canUndoDelete) "Undo" else null,
-                duration = if (event.canUndoDelete) SnackbarDuration.Long else SnackbarDuration.Short
+                actionLabel = if (hasUndo) "Undo" else null,
+                duration = if (hasUndo) SnackbarDuration.Long else SnackbarDuration.Short
             )
-            if (result == SnackbarResult.ActionPerformed && event.canUndoDelete) {
-                taskViewModel.undoDeleteTask()
+            if (result == SnackbarResult.ActionPerformed) {
+                if (event.canUndoDelete) taskViewModel.undoDeleteTask() else event.undo?.invoke()
             }
         }
     }
@@ -338,7 +369,8 @@ private fun DayFlowMainScreen(
         }
     }
 
-    var selectedTab by remember { mutableStateOf(DayFlowTab.SCHEDULE) }
+    var selectedTab by remember { mutableStateOf(DayFlowTab.TODAY) }
+    var showSummary by remember { mutableStateOf(false) }
     val selectTab: (DayFlowTab) -> Unit = { target ->
         if (selectedTab != target) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -366,9 +398,41 @@ private fun DayFlowMainScreen(
         onDispose {}
     }
 
-    BackHandler(enabled = selectedTab != DayFlowTab.SCHEDULE) {
-        selectedTab = DayFlowTab.SCHEDULE
+    BackHandler(enabled = showSummary || selectedTab != DayFlowTab.TODAY) {
+        if (showSummary) showSummary = false else selectedTab = DayFlowTab.TODAY
     }
+
+    // Minute-ticking clock for Today's "now / up next" logic (and day rollover at midnight).
+    var clockTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = java.util.Calendar.getInstance()
+            delay(60_000L - (cal.get(java.util.Calendar.SECOND) * 1_000L + cal.get(java.util.Calendar.MILLISECOND)))
+            clockTick++
+        }
+    }
+    val todayOverview = remember(currentTasks, currentHabits, focusDashboardState, rewardSummary, clockTick) {
+        val today = DateUtils.todayKey()
+        val cal = java.util.Calendar.getInstance()
+        TodayOverview(
+            username = session.username,
+            todayKey = today,
+            nowMinute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE),
+            todayTasks = currentTasks.filter { it.dateKey == today },
+            overdueCount = currentTasks.count { !it.completed && it.dateKey < today && !it.isRecurring },
+            habits = currentHabits,
+            focusedMinutesToday = focusDashboardState.focusedMinutesToday,
+            focusGoalMinutes = focusDashboardState.dailyGoalMinutes,
+            rewardSummary = rewardSummary
+        )
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { taskViewModel.exportBackup(context.contentResolver, it) } }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { taskViewModel.importBackup(context.contentResolver, it) } }
 
     val requestNotifications: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -380,7 +444,13 @@ private fun DayFlowMainScreen(
 
     val navItems = listOf(
         LiquidNavItem(
-            label = stringResource(R.string.tab_schedule),
+            label = "Today",
+            selectedIcon = Icons.Rounded.Home,
+            unselectedIcon = Icons.Outlined.Home,
+            testTag = "nav_today"
+        ),
+        LiquidNavItem(
+            label = "Plan",
             selectedIcon = Icons.Rounded.CalendarToday,
             unselectedIcon = Icons.Outlined.CalendarToday,
             testTag = "nav_schedule"
@@ -398,12 +468,6 @@ private fun DayFlowMainScreen(
             testTag = "nav_habits"
         ),
         LiquidNavItem(
-            label = stringResource(R.string.tab_summary),
-            selectedIcon = Icons.Rounded.BarChart,
-            unselectedIcon = Icons.Outlined.BarChart,
-            testTag = "nav_summary"
-        ),
-        LiquidNavItem(
             label = stringResource(R.string.tab_coach),
             selectedIcon = Icons.Rounded.VoiceChat,
             unselectedIcon = Icons.Outlined.VoiceChat,
@@ -411,29 +475,30 @@ private fun DayFlowMainScreen(
         )
     )
 
-    Box(
+    // Liquid Lens: everything below the floating bar is the blur source; the bar blurs it.
+    val hazeState = remember { HazeState() }
+    val imeVisible = WindowInsets.isImeVisible
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        AmbientLiquidBackdrop(isDarkTheme = isDarkTheme)
+        val useRail = maxWidth >= 600.dp
+        // Space the floating bar occupies, so the + button and snackbars sit above it.
+        val barClearance = if (useRail || imeVisible) 0.dp else 84.dp
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+        Box(modifier = Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            AmbientLiquidBackdrop(isDarkTheme = isDarkTheme, hour = remember(clockTick) {
+                java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            })
 
             Scaffold(
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!useRail) {
-                        LiquidLensFloatingNavBar(
-                            items = navItems,
-                            selectedIndex = selectedTab.ordinal,
-                            isDarkTheme = isDarkTheme,
-                            onSelect = { idx -> selectTab(DayFlowTab.entries[idx]) }
-                        )
-                    }
+                // Content runs under the floating bar (lists pad their own bottom) so the glass has something to blur.
+                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = barClearance))
                 },
                 floatingActionButton = {
                     AnimatedVisibility(
@@ -464,6 +529,7 @@ private fun DayFlowMainScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
+                                .padding(bottom = barClearance)
                                 .bounceScale(fabInteraction, pressedScale = 0.90f)
                                 .testTag("fab_add")
                         ) {
@@ -485,84 +551,21 @@ private fun DayFlowMainScreen(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ) {
-                            NavigationRailItem(
-                                selected = selectedTab == DayFlowTab.SCHEDULE,
-                                onClick = { selectTab(DayFlowTab.SCHEDULE) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.SCHEDULE) {
-                                            Icons.Rounded.CalendarToday
-                                        } else {
-                                            Icons.Outlined.CalendarToday
-                                        },
-                                        contentDescription = stringResource(R.string.tab_schedule)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_schedule)) }
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == DayFlowTab.FOCUS,
-                                onClick = { selectTab(DayFlowTab.FOCUS) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.FOCUS) {
-                                            Icons.Rounded.Timer
-                                        } else {
-                                            Icons.Outlined.Timer
-                                        },
-                                        contentDescription = stringResource(R.string.tab_focus)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_focus)) }
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == DayFlowTab.HABITS,
-                                onClick = { selectTab(DayFlowTab.HABITS) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.HABITS) {
-                                            Icons.Rounded.LocalFireDepartment
-                                        } else {
-                                            Icons.Outlined.LocalFireDepartment
-                                        },
-                                        contentDescription = stringResource(R.string.tab_habits)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_habits)) }
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == DayFlowTab.SUMMARY,
-                                onClick = { selectTab(DayFlowTab.SUMMARY) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.SUMMARY) {
-                                            Icons.Rounded.BarChart
-                                        } else {
-                                            Icons.Outlined.BarChart
-                                        },
-                                        contentDescription = stringResource(R.string.tab_summary)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_summary)) }
-                            )
-                            NavigationRailItem(
-                                selected = selectedTab == DayFlowTab.COACH,
-                                onClick = { selectTab(DayFlowTab.COACH) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selectedTab == DayFlowTab.COACH) {
-                                            Icons.Rounded.VoiceChat
-                                        } else {
-                                            Icons.Outlined.VoiceChat
-                                        },
-                                        contentDescription = stringResource(R.string.tab_coach)
-                                    )
-                                },
-                                label = { Text(stringResource(R.string.tab_coach)) }
-                            )
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                            navItems.forEachIndexed { idx, item ->
+                                val selected = selectedTab.ordinal == idx
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { selectTab(DayFlowTab.entries[idx]) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = item.label
+                                        )
+                                    },
+                                    label = { Text(item.label) }
+                                )
+                            }
                         }
                     }
 
@@ -581,6 +584,52 @@ private fun DayFlowMainScreen(
                         label = "tabContentTransition"
                     ) { currentTab ->
                         when (currentTab) {
+                            DayFlowTab.TODAY -> {
+                                TodayScreen(
+                                    overview = todayOverview,
+                                    isDarkTheme = isDarkTheme,
+                                    onToggleTheme = onToggleLightDark,
+                                    onOpenProfile = { showProfileSheet = true },
+                                    onQuickAdd = { text ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.quickAdd(text)
+                                    },
+                                    onToggleTask = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.toggleTaskWithUndo(task)
+                                    },
+                                    onSnooze = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.snoozeTask(task)
+                                    },
+                                    onDeferTomorrow = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        taskViewModel.rescheduleTaskToTomorrow(task)
+                                    },
+                                    onEditTask = { task ->
+                                        editingTask = task
+                                        prefilledStartMinute = null
+                                        showTaskEditor = true
+                                    },
+                                    onStartFocus = { task ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.startFocusSession(task)
+                                        selectedTab = DayFlowTab.FOCUS
+                                    },
+                                    onToggleHabit = { habit ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.toggleHabitOnDate(habit, DateUtils.todayKey())
+                                    },
+                                    onMoveOverdueToToday = taskViewModel::rescheduleAllOverdueToToday,
+                                    onOpenProgress = { showSummary = true },
+                                    onOpenPlanner = { selectTab(DayFlowTab.SCHEDULE) },
+                                    onAddHabit = {
+                                        editingHabit = null
+                                        showHabitEditor = true
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             DayFlowTab.SCHEDULE -> {
                                 ScheduleScreen(
                                     uiState = dayScheduleState,
@@ -682,16 +731,6 @@ private fun DayFlowMainScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
-                            DayFlowTab.SUMMARY -> {
-                                SummaryScreen(
-                                    uiState = summaryState,
-                                    rewardSummary = rewardSummary,
-                                    isDarkTheme = isDarkTheme,
-                                    onToggleTheme = onToggleLightDark,
-                                    onOpenProfile = { showProfileSheet = true },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
                             DayFlowTab.COACH -> {
                                 AiCoachScreen(
                                     uiState = coachState,
@@ -733,12 +772,54 @@ private fun DayFlowMainScreen(
                                         coachViewModel.markSuggestedTaskApplied(messageId, suggestionIndex)
                                     },
                                     onClearChat = coachViewModel::clearConversation,
+                                    onCheckConnection = coachViewModel::refreshProxyHealth,
                                     onOpenProfile = { showProfileSheet = true },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
                     }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !useRail && !imeVisible && !showSummary,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            LiquidLensFloatingNavBar(
+                items = navItems,
+                selectedIndex = selectedTab.ordinal,
+                isDarkTheme = isDarkTheme,
+                onSelect = { idx -> selectTab(DayFlowTab.entries[idx]) },
+                hazeState = hazeState
+            )
+        }
+
+        // Progress & badges opens as a full page from Today (keeps the bottom bar to 5 clear tabs).
+        AnimatedVisibility(
+            visible = showSummary,
+            enter = slideInHorizontally { it / 6 } + fadeIn(tween(200)),
+            exit = slideOutHorizontally { it / 6 } + fadeOut(tween(160))
+        ) {
+            Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
+                        IconButton(onClick = { showSummary = false }, modifier = Modifier.testTag("summary_back")) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Today")
+                        }
+                        Text("Progress", style = MaterialTheme.typography.titleMedium)
+                    }
+                    SummaryScreen(
+                        uiState = summaryState,
+                        rewardSummary = rewardSummary,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = onToggleLightDark,
+                        onOpenProfile = { showProfileSheet = true },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -760,7 +841,7 @@ private fun DayFlowMainScreen(
                 editingTask = null
                 prefilledStartMinute = null
             },
-            onSave = { title, notes, dateKey, startMin, durationMin, category, priority, reminder, tags ->
+            onSave = { title, notes, dateKey, startMin, durationMin, category, priority, reminder, tags, recurrence ->
                 taskViewModel.saveTask(
                     existingTask = editingTask,
                     title = title,
@@ -771,7 +852,8 @@ private fun DayFlowMainScreen(
                     category = category,
                     priority = priority,
                     reminderOption = reminder,
-                    tags = tags
+                    tags = tags,
+                    recurrence = recurrence
                 )
                 showTaskEditor = false
                 editingTask = null
@@ -779,6 +861,12 @@ private fun DayFlowMainScreen(
             },
             onDelete = { task ->
                 taskViewModel.deleteTask(task)
+                showTaskEditor = false
+                editingTask = null
+                prefilledStartMinute = null
+            },
+            onDeleteFuture = { task ->
+                taskViewModel.deleteTaskAndFuture(task)
                 showTaskEditor = false
                 editingTask = null
                 prefilledStartMinute = null
@@ -831,7 +919,25 @@ private fun DayFlowMainScreen(
                 viewModel.stopFocusTimer()
                 onSignOut()
             },
-            onDismiss = { showProfileSheet = false }
+            onDismiss = { showProfileSheet = false },
+            onExportBackup = {
+                showProfileSheet = false
+                exportBackupLauncher.launch("dayflow-backup-${DateUtils.todayKey()}.json")
+            },
+            onImportBackup = {
+                showProfileSheet = false
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            },
+            onAddWidget = {
+                showProfileSheet = false
+                if (!DayFlowWidget.requestPin(context)) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Long-press your home screen, tap Widgets, then choose DayFlow.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         )
     }
 }

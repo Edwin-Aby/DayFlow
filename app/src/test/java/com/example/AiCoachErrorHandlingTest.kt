@@ -33,9 +33,47 @@ class AiCoachErrorHandlingTest {
             AiCoachViewModel.resolveModel(CoachRole.WORKFLOW_ARCHITECT, CoachProviderPreset.OPENROUTER_FREE)
         )
         assertEquals(
-            "llama-3.1-8b-instant",
+            "openai/gpt-oss-20b",
             AiCoachViewModel.resolveModel(CoachRole.QUICK_SPRINT, CoachProviderPreset.GROQ_FREE)
         )
+    }
+
+    @Test
+    fun proxyModeSendsTierAliasesSoServerPicksModel() {
+        val proxy = com.example.ai.CoachConnectionConfig(
+            proxyUrl = "https://example.workers.dev",
+            providerPreset = CoachProviderPreset.GROQ_FREE
+        )
+        assertEquals("qwen-turbo", AiCoachViewModel.modelFor(CoachRole.QUICK_SPRINT, proxy))
+        assertEquals("qwen-max", AiCoachViewModel.modelFor(CoachRole.DEEP_STRATEGIST, proxy))
+        val byok = proxy.copy(customApiKey = "gsk_x", preferByokOverProxy = true)
+        assertEquals("openai/gpt-oss-120b", AiCoachViewModel.modelFor(CoachRole.SCHEDULE_COACH, byok))
+    }
+
+    @Test
+    fun stripReasoningRemovesThinkBlocksIncludingOpenOnes() {
+        assertEquals("Answer", AiCoachViewModel.stripReasoning("<think>plan it</think>\nAnswer"))
+        assertEquals("", AiCoachViewModel.stripReasoning("<think>still thinking"))
+        assertEquals("Plain reply", AiCoachViewModel.stripReasoning("Plain reply"))
+    }
+
+    @Test
+    fun proxyHealthParsing() {
+        assertEquals(
+            com.example.ai.ProxyHealth.NeedsServerKey,
+            QwenStreamClient.parseProxyHealth(200, """{"ok":true,"configured":false,"provider":"dashscope"}""")
+        )
+        assertEquals(
+            com.example.ai.ProxyHealth.Ready("groq"),
+            QwenStreamClient.parseProxyHealth(200, """{"ok":true,"configured":true,"provider":"groq"}""")
+        )
+        assertEquals(com.example.ai.ProxyHealth.Unreachable, QwenStreamClient.parseProxyHealth(502, ""))
+    }
+
+    @Test
+    fun missingServerKeyErrorIsDetected() {
+        assertTrue(QwenStreamClient.isMissingServerKeyError("""{"error":"...","code":"missing_api_key"}"""))
+        assertTrue(QwenStreamClient.isMissingServerKeyError("""{"error":"Server misconfigured: missing AI_API_KEY secret."}"""))
     }
 
     @Test

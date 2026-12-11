@@ -50,6 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.materials.HazeMaterials
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -95,49 +100,25 @@ fun Modifier.bounceScale(
 }
 
 /**
- * Specular glass highlight border inspired by Apple Liquid Lens surfaces tuned for Material 3.
+ * Subtle hairline border used across cards. (Kept under its original name so every screen picks up
+ * the clean, minimal style without per-call changes.)
  */
 @Composable
 fun liquidLensBorder(
     isDarkTheme: Boolean,
     accent: Color = MaterialTheme.colorScheme.outlineVariant,
     width: Dp = 1.dp
-): BorderStroke {
-    val topSpecular = if (isDarkTheme) {
-        Color.White.copy(alpha = 0.26f)
-    } else {
-        Color.White.copy(alpha = 0.92f)
-    }
-    val midRefraction = accent.copy(alpha = if (isDarkTheme) 0.28f else 0.36f)
-    val bottomEdge = if (isDarkTheme) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        accent.copy(alpha = 0.55f)
-    }
-    return BorderStroke(
-        width = width,
-        brush = Brush.verticalGradient(listOf(topSpecular, midRefraction, bottomEdge))
-    )
-}
+): BorderStroke = BorderStroke(
+    width = width.coerceAtMost(1.dp),
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme) 0.6f else 0.9f)
+)
+
+/** Formerly a glossy sheen; the minimal style draws nothing extra. */
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.liquidOpticalSheen(isDarkTheme: Boolean): Modifier = this
 
 /**
- * Subtle diagonal optical sheen over translucent glass surfaces.
- */
-fun Modifier.liquidOpticalSheen(isDarkTheme: Boolean): Modifier = drawWithContent {
-    drawContent()
-    val topGlint = if (isDarkTheme) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.34f)
-    val bottomGlint = if (isDarkTheme) Color.White.copy(alpha = 0.02f) else Color.White.copy(alpha = 0.08f)
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(topGlint, Color.Transparent, Color.Transparent, bottomGlint),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        )
-    )
-}
-
-/**
- * Reusable Liquid Lens frosted glass container with specular rim + diagonal optical refraction.
+ * Flat card: solid surface, hairline border, no shadow or gloss.
  */
 @Composable
 fun LiquidGlassCard(
@@ -146,23 +127,12 @@ fun LiquidGlassCard(
     shape: Shape = MaterialTheme.shapes.large,
     accentTint: Color = MaterialTheme.colorScheme.primary,
     accentStrength: Float = 0.08f,
-    elevation: Dp = 4.dp,
+    elevation: Dp = 0.dp,
     borderWidth: Dp = 1.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val topBase = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
-    }
-    val bottomBase = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
-    }
-
     val clickableMod = if (onClick != null) {
         Modifier
             .bounceScale(interactionSource, pressedScale = 0.98f)
@@ -174,38 +144,20 @@ fun LiquidGlassCard(
     } else {
         Modifier
     }
-
     Surface(
         shape = shape,
-        // Opaque base: a translucent surface with a shadow lets the shadow bleed through as an inset box.
-        color = MaterialTheme.colorScheme.background,
-        shadowElevation = elevation,
-        border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = accentTint, width = borderWidth),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = liquidLensBorder(isDarkTheme = isDarkTheme, width = borderWidth),
         modifier = modifier
             .clip(shape)
             .then(clickableMod)
     ) {
-        Box(
-            modifier = Modifier
-                .background(Brush.verticalGradient(listOf(topBase, bottomBase)))
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            accentTint.copy(alpha = accentStrength),
-                            Color.Transparent
-                        ),
-                        center = Offset(120f, 40f),
-                        radius = 780f
-                    )
-                )
-                .liquidOpticalSheen(isDarkTheme = isDarkTheme),
-            content = content
-        )
+        Box(content = content)
     }
 }
 
 /**
- * Tactile circular Liquid Lens droplet button for header actions (Theme, Calendar, Share, Profile).
+ * Circular header action button: quiet tonal circle.
  */
 @Composable
 fun LiquidGlassIconButton(
@@ -218,26 +170,14 @@ fun LiquidGlassIconButton(
     accentGlow: Color = MaterialTheme.colorScheme.primary
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val bgTop = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-    }
-    val bgBottom = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
-    }
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(40.dp)
-            .bounceScale(interactionSource, pressedScale = 0.88f)
+            .bounceScale(interactionSource, pressedScale = 0.9f)
             .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
-            .border(liquidLensBorder(isDarkTheme = isDarkTheme, accent = accentGlow), CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = accentGlow),
@@ -254,239 +194,159 @@ fun LiquidGlassIconButton(
     }
 }
 
+/** Two-colour palette for the background aurora, chosen by time of day. */
+fun auroraColorsFor(hour: Int, isDarkTheme: Boolean): Pair<Color, Color> = when (hour) {
+    in 5..10 -> Color(0xFFFFB38A) to Color(0xFF8EC5FF)   // dawn: peach + soft sky
+    in 11..16 -> Color(0xFF6EA8FF) to Color(0xFF6EE7C8)  // day: sky + mint
+    in 17..20 -> Color(0xFFA78BFA) to Color(0xFFFF8FA3)  // evening: violet + coral
+    else -> if (isDarkTheme) Color(0xFF5B6CFF) to Color(0xFF2DD4BF) else Color(0xFF7C8CFF) to Color(0xFF5EEAD4) // night
+}
+
 /**
- * Soft drifting color orbs providing luminous chromatic refraction behind translucent Liquid Lens cards.
+ * Living background behind the Liquid Lens glass: two soft light blobs in time-of-day colours that
+ * drift slowly. Drawing-only (no relayout/recomposition per frame); Android's "remove animations"
+ * setting freezes it.
  */
 @Composable
 fun AmbientLiquidBackdrop(
     isDarkTheme: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-
-    val transition = rememberInfiniteTransition(label = "ambientLiquidOrbs")
-    val driftX by transition.animateFloat(
-        initialValue = 0.14f,
-        targetValue = 0.86f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 13000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orbDriftX"
+    val (c1, c2) = remember(hour, isDarkTheme) { auroraColorsFor(hour, isDarkTheme) }
+    val a1 by animateColorAsState(c1, tween(1200), label = "aurora1")
+    val a2 by animateColorAsState(c2, tween(1200), label = "aurora2")
+    val strength = if (isDarkTheme) 0.20f else 0.22f
+    val transition = rememberInfiniteTransition(label = "aurora")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 24_000), RepeatMode.Reverse),
+        label = "auroraDrift"
     )
-    val driftY by transition.animateFloat(
-        initialValue = 0.12f,
-        targetValue = 0.46f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orbDriftY"
-    )
-    val driftZ by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.78f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 15500),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orbDriftZ"
-    )
-
-    val alphaBoost = if (isDarkTheme) 0.18f else 0.14f
-
     Canvas(modifier = modifier.fillMaxSize()) {
-        val r1 = size.minDimension * 0.68f
-        val r2 = size.minDimension * 0.58f
-        val r3 = size.minDimension * 0.54f
-        val r4 = size.minDimension * 0.44f
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = alphaBoost), Color.Transparent),
-                center = Offset(size.width * driftX, size.height * 0.14f),
-                radius = r1
-            ),
-            radius = r1,
-            center = Offset(size.width * driftX, size.height * 0.14f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(secondary.copy(alpha = alphaBoost * 0.95f), Color.Transparent),
-                center = Offset(size.width * (1f - driftX * 0.72f), size.height * driftY),
-                radius = r2
-            ),
-            radius = r2,
-            center = Offset(size.width * (1f - driftX * 0.72f), size.height * driftY)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(tertiary.copy(alpha = alphaBoost * 0.85f), Color.Transparent),
-                center = Offset(size.width * driftZ, size.height * (0.86f - driftY * 0.28f)),
-                radius = r3
-            ),
-            radius = r3,
-            center = Offset(size.width * driftZ, size.height * (0.86f - driftY * 0.28f))
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primary.copy(alpha = alphaBoost * 0.65f), Color.Transparent),
-                center = Offset(size.width * (0.9f - driftZ * 0.6f), size.height * 0.62f),
-                radius = r4
-            ),
-            radius = r4,
-            center = Offset(size.width * (0.9f - driftZ * 0.6f), size.height * 0.62f)
-        )
+        val r = size.maxDimension * 0.55f
+        val p1 = Offset(size.width * (0.15f + 0.30f * drift), size.height * (0.08f + 0.06f * drift))
+        val p2 = Offset(size.width * (0.90f - 0.25f * drift), size.height * (0.30f - 0.08f * drift))
+        drawCircle(Brush.radialGradient(listOf(a1.copy(alpha = strength), Color.Transparent), p1, r), r, p1)
+        drawCircle(Brush.radialGradient(listOf(a2.copy(alpha = strength * 0.85f), Color.Transparent), p2, r * 0.9f), r * 0.9f, p2)
     }
 }
 
 /**
- * Floating translucent Liquid Lens navigation dock with a spring-gliding optical lens capsule.
+ * Liquid Lens navigation: a floating glass capsule that blurs the content scrolling behind it
+ * (real backdrop blur on Android 12+, frosted tint below) with a lens that springs between tabs
+ * and stretches slightly while it travels.
  */
+@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun LiquidLensFloatingNavBar(
     items: List<LiquidNavItem>,
     selectedIndex: Int,
     isDarkTheme: Boolean,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val surfaceGlassTop = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
-    }
-    val surfaceGlassBottom = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.95f)
-    }
-
+    val shape = RoundedCornerShape(30.dp)
+    val glassTint = MaterialTheme.colorScheme.surface
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.background,
-            shadowElevation = 14.dp,
-            border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = primary, width = 1.2.dp),
+        Box(
             modifier = Modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .widthIn(max = 560.dp)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(listOf(surfaceGlassTop, surfaceGlassBottom))
-                    )
-                    .liquidOpticalSheen(isDarkTheme = isDarkTheme)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                val count = items.size.coerceAtLeast(1)
-                val slotWidth = maxWidth / count
-                val lensOffsetX by animateDpAsState(
-                    targetValue = slotWidth * selectedIndex.coerceIn(0, count - 1),
-                    animationSpec = spring(
-                        dampingRatio = 0.68f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "liquidLensCapsuleOffset"
+                .shadow(elevation = 18.dp, shape = shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape)
+                .then(
+                    if (hazeState != null) {
+                        Modifier.hazeEffect(state = hazeState, style = HazeMaterials.thin(containerColor = glassTint))
+                    } else {
+                        Modifier.background(glassTint.copy(alpha = 0.92f))
+                    }
                 )
-
-                // Gliding optical Liquid Lens capsule with specular meniscus
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isDarkTheme) 0.22f else 0.75f),
+                            Color.White.copy(alpha = if (isDarkTheme) 0.04f else 0.20f)
+                        )
+                    ),
+                    shape = shape
+                )
+                .padding(6.dp)
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val count = items.size.coerceAtLeast(1)
+                val slot = maxWidth / count
+                val target = slot * selectedIndex.coerceIn(0, count - 1)
+                val lensX by animateDpAsState(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    label = "lensX"
+                )
+                // Liquid stretch: wider while travelling, settles back to a round pill on arrival.
+                val travel = ((target - lensX).value / slot.value).let { kotlin.math.abs(it) }.coerceAtMost(1f)
                 Box(
                     modifier = Modifier
-                        .offset(x = lensOffsetX)
-                        .width(slotWidth)
+                        .offset(x = lensX)
+                        .width(slot)
                         .height(54.dp)
-                        .padding(horizontal = 2.dp)
+                        .graphicsLayer {
+                            scaleX = 1f + 0.22f * travel
+                            scaleY = 1f - 0.08f * travel
+                        }
                         .clip(RoundedCornerShape(24.dp))
                         .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    primary.copy(alpha = if (isDarkTheme) 0.34f else 0.22f),
-                                    secondary.copy(alpha = if (isDarkTheme) 0.20f else 0.12f),
-                                    primary.copy(alpha = if (isDarkTheme) 0.14f else 0.08f)
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.38f else 0.16f),
+                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.22f else 0.08f)
                                 )
                             )
                         )
                         .border(
-                            width = 1.2.dp,
+                            width = 1.dp,
                             brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isDarkTheme) 0.42f else 0.88f),
-                                    primary.copy(alpha = 0.28f),
-                                    Color.White.copy(alpha = if (isDarkTheme) 0.12f else 0.35f)
+                                listOf(
+                                    Color.White.copy(alpha = if (isDarkTheme) 0.35f else 0.9f),
+                                    Color.White.copy(alpha = 0.05f)
                                 )
                             ),
                             shape = RoundedCornerShape(24.dp)
                         )
-                ) {
-                    // Subtle optical crown reflection inside the active lens
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(14.dp)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDarkTheme) 0.18f else 0.55f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     items.forEachIndexed { index, item ->
                         val isSelected = index == selectedIndex
                         val interactionSource = remember { MutableInteractionSource() }
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.15f else 1.0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
-                            label = "navIconScale_$index"
-                        )
                         val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(180),
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(200),
                             label = "navTint_$index"
                         )
-
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.12f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "navIcon_$index"
+                        )
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(54.dp)
-                                .minimumInteractiveComponentSize()
-                                .bounceScale(interactionSource, pressedScale = 0.90f)
+                                .bounceScale(interactionSource, pressedScale = 0.9f)
                                 .clip(RoundedCornerShape(24.dp))
                                 .clickable(
                                     interactionSource = interactionSource,
-                                    indication = ripple(bounded = true, color = primary),
+                                    indication = null,
                                     role = Role.Tab,
                                     onClick = { onSelect(index) }
                                 )
@@ -498,17 +358,13 @@ fun LiquidLensFloatingNavBar(
                                 tint = contentColor,
                                 modifier = Modifier
                                     .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                 ),
                                 color = contentColor,
                                 maxLines = 1,

@@ -527,6 +527,11 @@ class LocalAuthManager(
 
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val LOCKOUT_DURATION_MS = 30_000L
+        /** The signed-in user's id, for code outside the UI (e.g. the home-screen widget). */
+        fun activeUserId(context: Context): String? =
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_ACTIVE_USER_ID, null)?.takeIf { it.isNotBlank() }
+
         private const val PREFS_NAME = "dayflow_auth_session"
         private const val KEY_ACTIVE_USER_ID = "active_user_id"
         private val USERNAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")

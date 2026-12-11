@@ -100,7 +100,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import kotlinx.coroutines.launch
 
@@ -323,7 +323,7 @@ fun AuthScreen(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.88f else 0.94f).compositeOver(MaterialTheme.colorScheme.background)
                     ),
                     border = liquidLensBorder(isDarkTheme = isDarkTheme),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Image(
@@ -344,7 +344,7 @@ fun AuthScreen(
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
                 ),
                 border = liquidLensBorder(isDarkTheme = isDarkTheme),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -842,7 +842,7 @@ fun AuthScreen(
                         Text(
                             text = keyText,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = NumeralFontFamily,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

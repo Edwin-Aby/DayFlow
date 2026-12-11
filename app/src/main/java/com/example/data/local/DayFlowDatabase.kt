@@ -59,7 +59,9 @@ data class TaskEntity(
     val reminderMinutesBefore: Long,
     val tags: List<String>,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val recurrence: String = "NONE",
+    val seriesId: String? = null
 ) {
     fun toDomain(): ScheduleTask = ScheduleTask(
         id = id,
@@ -75,7 +77,9 @@ data class TaskEntity(
         reminderMinutesBefore = reminderMinutesBefore,
         tags = tags,
         createdAtMillis = createdAtMillis,
-        updatedAtMillis = updatedAtMillis
+        updatedAtMillis = updatedAtMillis,
+        recurrence = recurrence,
+        seriesId = seriesId
     )
 }
 
@@ -179,6 +183,31 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :taskId AND userId = :userId")
     suspend fun deleteById(taskId: String, userId: String)
+
+    @Query("SELECT * FROM tasks WHERE userId = :userId")
+    suspend fun getAllByUser(userId: String): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE userId = :userId AND seriesId IS NOT NULL")
+    suspend fun getSeriesTasks(userId: String): List<TaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tasks: List<TaskEntity>)
+
+    @Query("DELETE FROM tasks WHERE userId = :userId AND seriesId = :seriesId AND dateKey > :afterDateKey")
+    suspend fun deleteSeriesAfter(userId: String, seriesId: String, afterDateKey: String): Int
+
+    @Query("UPDATE tasks SET recurrence = 'NONE' WHERE userId = :userId AND seriesId = :seriesId")
+    suspend fun endSeries(userId: String, seriesId: String)
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE userId = :userId AND seriesId = :seriesId AND dateKey = :dateKey AND id != :excludeId")
+    suspend fun countSeriesOnDate(userId: String, seriesId: String, dateKey: String, excludeId: String): Int
+
+    @Query("DELETE FROM tasks WHERE userId = :userId AND id IN (:ids)")
+    suspend fun deleteByIds(userId: String, ids: List<String>)
+
+    /** IDs from [ids] that already belong to a different account (so an import must not reuse them). */
+    @Query("SELECT id FROM tasks WHERE id IN (:ids) AND userId != :userId")
+    suspend fun findForeignIds(ids: List<String>, userId: String): List<String>
 }
 
 @Dao
@@ -194,11 +223,20 @@ interface HabitDao {
 
     @Query("DELETE FROM habits WHERE id = :habitId AND userId = :userId")
     suspend fun deleteById(habitId: String, userId: String)
+
+    @Query("SELECT * FROM habits WHERE userId = :userId")
+    suspend fun getAllByUser(userId: String): List<HabitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(habits: List<HabitEntity>)
+
+    @Query("SELECT id FROM habits WHERE id IN (:ids) AND userId != :userId")
+    suspend fun findForeignIds(ids: List<String>, userId: String): List<String>
 }
 
 @Database(
     entities = [UserAccountEntity::class, TaskEntity::class, HabitEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(DayFlowTypeConverters::class)
@@ -221,6 +259,14 @@ abstract class DayFlowDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: recurring tasks (recurrence rule + series link). Additive, so existing data is kept. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN seriesId TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DayFlowDatabase? = null
 
@@ -231,7 +277,7 @@ abstract class DayFlowDatabase : RoomDatabase() {
                     DayFlowDatabase::class.java,
                     "dayflow.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

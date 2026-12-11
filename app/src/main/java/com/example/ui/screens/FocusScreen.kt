@@ -103,7 +103,7 @@ import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.bounceScale
 import com.example.ui.components.liquidLensBorder
 import com.example.ui.components.liquidOpticalSheen
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NumeralFontFamily
 import com.example.ui.theme.LocalDayFlowColors
 import com.example.util.DateUtils
 import com.example.viewmodel.FocusModeDashboardState
@@ -478,7 +478,7 @@ private fun FocusDialCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkTheme) 0.82f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = ringColor),
         modifier = Modifier
             .fillMaxWidth()
@@ -602,7 +602,7 @@ private fun FocusDialCard(
                                 Text(
                                     text = value,
                                     style = MaterialTheme.typography.displayMedium.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFamily = NumeralFontFamily,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -611,7 +611,7 @@ private fun FocusDialCard(
                             Text(
                                 text = ":",
                                 style = MaterialTheme.typography.displayMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = NumeralFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -627,7 +627,7 @@ private fun FocusDialCard(
                                 Text(
                                     text = value,
                                     style = MaterialTheme.typography.displayMedium.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFamily = NumeralFontFamily,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface
@@ -683,7 +683,7 @@ private fun FocusDialCard(
                             Text(
                                 text = "${dashboardState.selectedDurationMinutes} min",
                                 style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = JetBrainsMonoFontFamily
+                                    fontFamily = NumeralFontFamily
                                 ),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -859,7 +859,7 @@ private fun FocusGoalStatsCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -898,7 +898,7 @@ private fun FocusGoalStatsCard(
                 Text(
                     text = "${(goalProgress * 100).toInt()}%",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = NumeralFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
                     color = MaterialTheme.colorScheme.primary
@@ -1001,7 +1001,7 @@ private fun BoxBreathingResetCard(isDarkTheme: Boolean) {
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkTheme) 0.78f else 0.88f).compositeOver(MaterialTheme.colorScheme.background)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = liquidLensBorder(isDarkTheme = isDarkTheme, accent = MaterialTheme.colorScheme.secondary),
         modifier = Modifier.fillMaxWidth()
     ) {
