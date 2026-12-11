@@ -14,6 +14,15 @@ enum class CoachProviderPreset(
     val deepModel: String,
     val hintText: String
 ) {
+    // "-latest" aliases track Google's current Flash models, so renames don't break the coach.
+    GEMINI_FREE(
+        displayName = "Google Gemini (Free)",
+        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        defaultModel = "gemini-flash-latest",
+        fastModel = "gemini-flash-lite-latest",
+        deepModel = "gemini-flash-latest",
+        hintText = "Free key at aistudio.google.com/apikey, no card needed"
+    ),
     QWEN_DASHSCOPE(
         displayName = "Qwen (Alibaba Cloud)",
         baseUrl = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -51,7 +60,7 @@ enum class CoachConnectionMode {
 data class CoachConnectionConfig(
     val proxyUrl: String = BuildConfig.DEFAULT_COACH_PROXY_URL,
     val customApiKey: String = "",
-    val providerPreset: CoachProviderPreset = CoachProviderPreset.GROQ_FREE,
+    val providerPreset: CoachProviderPreset = CoachProviderPreset.GEMINI_FREE,
     val preferByokOverProxy: Boolean = false
 ) {
     val hasProxy: Boolean get() = proxyUrl.trim().isNotEmpty()
@@ -86,9 +95,9 @@ class CoachConfigStore private constructor(context: Context) {
         val effectiveProxy = savedProxy?.trim().takeUnless { it.isNullOrEmpty() }
             ?: BuildConfig.DEFAULT_COACH_PROXY_URL.trim()
         val apiKey = prefs.getString(KEY_CUSTOM_API_KEY, "").orEmpty().trim()
-        val presetName = prefs.getString(KEY_PROVIDER_PRESET, CoachProviderPreset.GROQ_FREE.name)
+        val presetName = prefs.getString(KEY_PROVIDER_PRESET, CoachProviderPreset.GEMINI_FREE.name)
         val preset = CoachProviderPreset.entries.firstOrNull { it.name == presetName }
-            ?: CoachProviderPreset.GROQ_FREE
+            ?: CoachProviderPreset.GEMINI_FREE
         val preferByok = prefs.getBoolean(KEY_PREFER_BYOK, false)
 
         return CoachConnectionConfig(

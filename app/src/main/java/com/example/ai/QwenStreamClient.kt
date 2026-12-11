@@ -57,7 +57,7 @@ object QwenStreamClient {
         if (mode == CoachConnectionMode.UNCONFIGURED) {
             throw CoachApiException(
                 httpStatus = 0,
-                message = "AI Coach needs a Proxy URL or a personal Qwen/OpenRouter/Groq API key. Tap Connect Coach to set it up."
+                message = "AI Coach needs a Proxy URL or a personal Gemini/Groq/OpenRouter API key. Tap Connect Coach to set it up."
             )
         }
 
@@ -131,7 +131,7 @@ object QwenStreamClient {
     }.flowOn(Dispatchers.IO)
 
     const val MISSING_SERVER_KEY_MESSAGE =
-        "The free AI server isn't set up yet. Use your own free Groq key in Configure, " +
+        "The free AI server isn't set up yet. Use your own free Gemini key in Configure, " +
             "or ask the app owner to add one to the server."
 
     fun isMissingServerKeyError(rawBody: String): Boolean =

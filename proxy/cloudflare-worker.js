@@ -18,6 +18,15 @@
 const DASHSCOPE_UPSTREAM = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
 const OPENROUTER_UPSTREAM = "https://openrouter.ai/api/v1/chat/completions";
 const GROQ_UPSTREAM = "https://api.groq.com/openai/v1/chat/completions";
+const GEMINI_UPSTREAM = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+// Google AI Studio keys (free tier). The "-latest" aliases follow Google's current Flash models,
+// so model renames don't break the coach.
+const GEMINI_MODEL_MAP = {
+  "qwen-turbo": "gemini-flash-lite-latest",
+  "qwen-plus": "gemini-flash-latest",
+  "qwen-max": "gemini-flash-latest",
+};
 
 const OPENROUTER_MODEL_MAP = {
   "qwen-turbo": "qwen/qwen-2.5-7b-instruct:free",
@@ -65,6 +74,7 @@ function resolveUpstreamUrl(env) {
   const key = (env.AI_API_KEY || "").trim();
   if (key.startsWith("sk-or-")) return OPENROUTER_UPSTREAM;
   if (key.startsWith("gsk_")) return GROQ_UPSTREAM;
+  if (key.startsWith("AIza")) return GEMINI_UPSTREAM;
   return DASHSCOPE_UPSTREAM;
 }
 
@@ -81,6 +91,8 @@ function resolveUpstreamModel(requestedModel, upstreamUrl, env) {
     chosen = OPENROUTER_MODEL_MAP[base] || (base.includes("/") ? base : (env.DEFAULT_MODEL || "qwen/qwen3-32b:free"));
   } else if (upstreamUrl.includes("groq.com")) {
     chosen = GROQ_MODEL_MAP[base] || (env.DEFAULT_MODEL || base);
+  } else if (upstreamUrl.includes("generativelanguage.googleapis.com")) {
+    chosen = GEMINI_MODEL_MAP[base] || (env.DEFAULT_MODEL || base);
   }
 
   if (allowed && allowed.length > 0 && !allowed.includes(chosen)) {
@@ -100,7 +112,9 @@ export default {
         ? "openrouter"
         : upstreamUrl.includes("groq.com")
           ? "groq"
-          : "dashscope";
+          : upstreamUrl.includes("generativelanguage.googleapis.com")
+            ? "gemini"
+            : "dashscope";
       return Response.json(
         {
           ok: true,

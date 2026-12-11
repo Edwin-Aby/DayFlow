@@ -28,15 +28,21 @@
 - **Clean, minimal design**: flat surfaces, consistent type, 5 clear tabs (**Today · Plan · Focus · Habits · Coach**), search & filters tucked behind a button, no always-animating background (better battery).
 - **AI Coach**: shows whether the AI server is actually ready (not just "connected"), explains setup when it isn't, Retry no longer duplicates messages, and models updated after Groq retired the old ones.
 
+## Download the APK
+
+Every push to `main` runs **Build and Release DayFlow APK** (GitHub Actions) and publishes a GitHub Release with the APK attached: open the repo's **Releases** page and download `DayFlow-*.apk`. You can also run it by hand from **Actions → Build and Release DayFlow APK → Run workflow**, or push a tag such as `v2.0.0`.
+
+Without signing secrets the workflow builds a debug-signed APK (installs fine, but can't go on the Play Store). For a signed release, add repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD` and `RELEASE_KEY_PASSWORD`.
+
 ## AI Coach setup (free, ~3 minutes)
 
 The coach talks to the Cloudflare Worker in [`proxy/cloudflare-worker.js`](proxy/cloudflare-worker.js), which holds the AI key so it is never inside the APK.
 
-1. Create a free key at **console.groq.com** → *API Keys* (starts with `gsk_`).
+1. Create a free key at **aistudio.google.com/apikey** (Google Gemini, starts with `AIza`). A Groq key (`gsk_…`, console.groq.com) or OpenRouter key (`sk-or-…`) also works; the worker detects the provider from the key.
 2. Cloudflare dashboard → **Workers & Pages → dayflow → Settings → Variables and Secrets** → add a **Secret** named `AI_API_KEY` with that key → Deploy.
 3. In the app, open **Coach → Check again**. The status changes to *Free AI coach ready*.
 
-Optional Text variables `MODEL_FAST`, `MODEL_BALANCED`, `MODEL_DEEP` override the model per tier (default `openai/gpt-oss-20b` / `openai/gpt-oss-120b` / `openai/gpt-oss-120b`), so a model retirement can be fixed from the dashboard without an app update. Users can also skip the server and paste their own key in **Coach → Configure**.
+Optional Text variables `MODEL_FAST`, `MODEL_BALANCED`, `MODEL_DEEP` override the model per tier (Gemini default `gemini-flash-lite-latest` / `gemini-flash-latest`; Groq default `openai/gpt-oss-20b` / `openai/gpt-oss-120b`), so a model retirement can be fixed from the dashboard without an app update. Users can also skip the server and paste their own key in **Coach → Configure**.
 
 ---
 

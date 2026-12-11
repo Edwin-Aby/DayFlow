@@ -539,7 +539,7 @@ private fun CoachWelcomeCard(
                     text = if (isReady) {
                         "${role.modelBadge} mode · knows today's tasks and habits, and can add its suggestions to your schedule in one tap."
                     } else {
-                        "Paste your free Cloudflare Proxy URL (zero key on device) or add your own Qwen / OpenRouter / Groq key in Preferences."
+                        "Paste your free Cloudflare Proxy URL (zero key on device) or add your own Gemini / Groq / OpenRouter key in Preferences."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -771,8 +771,8 @@ private fun CoachServerSetupCard(onUseOwnKey: () -> Unit, onCheckAgain: () -> Un
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Text(
-                text = "It's missing its AI provider key. You can chat right now with your own free Groq key " +
-                    "(console.groq.com, no card needed), or wait for the server to be set up.",
+                text = "It's missing its AI provider key. You can chat right now with your own free Gemini key " +
+                    "(aistudio.google.com/apikey, no card needed), or wait for the server to be set up.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )

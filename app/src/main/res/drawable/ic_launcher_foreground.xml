@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/dayflow_launcher_icon_1796015294678"
-        android:gravity="center" />
-</layer-list>
+<!-- DayFlow mark: a rising sun over flowing lines (the day, in flow). Kept inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFD27A" android:pathData="M40,58 A14,14 0 0,1 68,58 Z" />
+    <path android:strokeColor="#FFFFD27A" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M54,40 L54,35.5 M66.7,45.3 L69.9,42.1 M41.3,45.3 L38.1,42.1" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M32,64.5 q5.5,-4 11,0 t11,0 t11,0 t11,0" />
+    <path android:strokeColor="#99FFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M40,73 q3.5,-3 7,0 t7,0 t7,0 t7,0" />
+</vector>
